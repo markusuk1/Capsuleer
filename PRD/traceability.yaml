@@ -47218,210 +47218,273 @@ files:
 - path: crates/capsule-compiler/README.md
   role: support
   mode: inline
-  reason: Documents the incomplete native spike and observed differential failure.
+  reason: Records S3 stage-one scope, baseline fingerprint and parse/schema parity results.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
-  reviewed_sha256: 10decc1635bf3442eabda9e9d287fb4dbf2af2f83303790569d92e3241feadd1
+    review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
+      full S3 acceptance.
+  reviewed_sha256: 30fd2a836de77552f20a5901d8405ab511caa296a273074c2afb11afe1445f36
 - path: crates/capsule-compiler/src/bin/capc.rs
   role: implementation
   mode: inline
-  reason: Native check command and machine-readable phase diagnostics.
+  reason: Native check command with coded diagnostics and validated CLI arguments.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
-  reviewed_sha256: f9d530b5f20230bb06ec719ff7c18ed0e9420dc3198bed92116b234385464cb8
+    review_note: Reviewed CLI argument refusals and the command's explicit refusal to pass worlds before
+      semantic phases exist.
+  reviewed_sha256: a62d0bbef4f520468db36fd3de33f888d72ac0f7e4312be48b4113f00002b64b
 - path: crates/capsule-compiler/src/lib.rs
   role: implementation
   mode: inline
-  reason: Native parse and schema phases; semantic checking explicitly remains unavailable.
+  reason: Native parse/schema boundaries with explicit refusal at unported resolve.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
-  reviewed_sha256: 3b5e04fc5bb2fb69aff055caaa5fc061d5dbeadecccd2d8510d23f4139badc81
+    review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
+      fail-closed semantic boundary.
+  reviewed_sha256: 4b8491a687175bfe712004a6b221014ddac6b4bf389d0e4c7896fcaa5fa92664
 - path: crates/capsule-compiler/src/pattern.rs
   role: implementation
   mode: inline
@@ -47506,246 +47569,321 @@ files:
 - path: crates/capsule-compiler/src/schema.rs
   role: implementation
   mode: inline
-  reason: Native JSON Schema subset and structural corpus tests.
+  reason: Native schema subset, declared document tags and canonical JSON equality.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: TST-0007
     reviewed_revision: 4
-    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0022
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0024
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
   - id: BRN-0028
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
-  reviewed_sha256: ad9a708649058754ab09e0e2b0b17278814b5d5222d5357776aa9126d97f27dc
+    review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
+      uniqueness regressions.
+  reviewed_sha256: 4e749d3c18e85ae0e001c2b16fe4d4827f013338650e31a2dfb59155d22dc4d2
 - path: crates/capsule-compiler/tests/differential.mjs
   role: test
   mode: inline
-  reason: Fail-fast corpus comparison of the JavaScript reference and native compiler.
+  reason: Per-phase corpus parity and supplemental diagnostic, cutoff and argument probes.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: TST-0007
     reviewed_revision: 4
-    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0022
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0024
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
   - id: BRN-0028
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
-  reviewed_sha256: 6fec51ca68559b69956063aa816dd2ac6bdc40d392d66837edbbac455b91a865
+    review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
+      verdicts are outside stage one.
+  reviewed_sha256: 08cc079cd03113c41d1389cab83e756a59a95e07b498c1543febb0af15fbb650
 - path: crates/capsule-compiler/tests/differential.rs
   role: test
   mode: inline
-  reason: Cargo entry point for the differential test; hides the Node child on Windows.
+  reason: Cargo differential entry point with visible phase reports and hidden Windows child.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: TST-0007
     reviewed_revision: 4
-    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0022
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0024
     reviewed_revision: 1
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
   - id: BRN-0028
     reviewed_revision: 2
-    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
-  reviewed_sha256: ff85957766403b2363fce04bf7b4a583991728bd88a92d9c3afb1e123b079ddb
+    review_note: Reviewed the Cargo gate and phase-report forwarding; Node runs only as the reference
+      test process.
+  reviewed_sha256: a0d32ff8b91ffc4efd08cadabfb3e4272ca61c42a97feafcdf24d2ef82517892
 - path: decisions.yaml
   role: support
   mode: inline

@@ -15,12 +15,10 @@ fn differential_corpus() {
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
     let result = command
-        .output()
+        .status()
         .expect("Node is required for the reference checker");
     assert!(
-        result.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
+        result.success(),
+        "parse/schema differential failed; see the phase report above"
     );
 }

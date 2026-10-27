@@ -1,6 +1,6 @@
 // trace: BRN-0025 REQ-0024 ARC-0009 IMP-0007
 // trace: BRN-0007 BRN-0010 BRN-0011 BRN-0012 BRN-0013 BRN-0015 BRN-0016 BRN-0019 BRN-0021 BRN-0027 BRN-0030 BRN-0038 REQ-0007 REQ-0010 REQ-0011 REQ-0012 REQ-0014
-//! Incomplete S3 compiler spike. Parse and schema checking are native; semantic checking is not ported.
+//! S3 stage one: native parse and schema checks. Semantic phases remain explicitly unavailable.
 mod pattern;
 mod schema;
 use serde_json::{json, Value};
@@ -138,11 +138,14 @@ pub fn check(options: &Options) -> Report {
     ];
     paths.extend(json_files(&options.root.join("themes")));
     let valid = json_files(&options.root.join("examples/valid"));
+    let selected = options
+        .corpus_entry
+        .as_ref()
+        .and_then(|p| p.canonicalize().ok());
     for p in valid {
-        if options
-            .corpus_entry
+        if selected
             .as_ref()
-            .is_none_or(|x| x.canonicalize().ok() != p.canonicalize().ok())
+            .is_none_or(|x| Some(x) != p.canonicalize().ok().as_ref())
         {
             paths.push(p)
         }
@@ -168,22 +171,28 @@ pub fn check(options: &Options) -> Report {
         }
     }
     let count = documents.len();
+    let index = match fs::read(options.root.join("schemas/index.json"))
+        .map_err(|e| e.to_string())
+        .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()))
+    {
+        Ok(v) => Some(v),
+        Err(e) => {
+            errors.push(Diagnostic::new(
+                Phase::Parse,
+                "P_JSON",
+                "",
+                "schemas/index.json",
+                e,
+            ));
+            None
+        }
+    };
     if errors.iter().any(|e| e.phase == Phase::Parse) {
         errors.retain(|e| e.phase == Phase::Parse);
         return stop(errors, count);
     }
-    match fs::read(options.root.join("schemas/index.json"))
-        .map_err(|e| e.to_string())
-        .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()))
-    {
-        Ok(v) => errors.extend(schemas.index(&v, "schemas/index.json")),
-        Err(e) => errors.push(Diagnostic::new(
-            Phase::Schema,
-            "S_INDEX",
-            "",
-            "schemas/index.json",
-            e,
-        )),
+    if let Some(index) = index {
+        errors.extend(schemas.index(&index, "schemas/index.json"));
     }
     for (path, doc) in &documents {
         errors.extend(schemas.structure(doc, path));

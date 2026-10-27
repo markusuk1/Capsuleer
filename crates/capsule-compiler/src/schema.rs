@@ -183,11 +183,10 @@ impl Schemas {
             return self.index(doc, path);
         }
         let schema = s(&doc["schema"]);
-        let layer = schema
-            .strip_prefix("capsuleer/")
-            .and_then(|x| x.strip_suffix("@1"));
-        let id = format!("urn:capsuleer:{}:1", layer.unwrap_or(""));
-        if let Some(d) = self.docs.get(&id) {
+        // Reusable definitions are not world documents. Select only an explicitly declared document tag.
+        if let Some(d) = self.docs.values().find(|d| {
+            d["properties"]["schema"]["const"].as_str() == Some(schema) && !schema.is_empty()
+        }) {
             self.check(d, doc, path, d, s(&doc["id"]))
         } else {
             vec![Diagnostic::new(
@@ -282,10 +281,10 @@ impl Schemas {
                 return;
             }
         }
-        if sc.get("const").is_some_and(|x| x != v) {
+        if sc.get("const").is_some_and(|x| !same(x, v)) {
             add(e, "S_CONST", format!("must be {}", sc["const"]))
         }
-        if sc["enum"].is_array() && !list(&sc["enum"]).contains(v) {
+        if sc["enum"].is_array() && !list(&sc["enum"]).iter().any(|x| same(x, v)) {
             add(e, "S_ENUM", format!("value is not in {}", sc["enum"]))
         }
         if let Some(n) = v.as_f64() {
@@ -335,7 +334,9 @@ impl Schemas {
                     add(e, "S_LENGTH", format!("violates {key}"))
                 }
             }
-            if sc["uniqueItems"] == true && (0..xs.len()).any(|i| xs[..i].contains(&xs[i])) {
+            if sc["uniqueItems"] == true
+                && (0..xs.len()).any(|i| xs[..i].iter().any(|x| same(x, &xs[i])))
+            {
                 add(e, "S_UNIQUE", "items repeat".into())
             }
             if let Some(item) = sc.get("items") {
@@ -421,6 +422,22 @@ impl Schemas {
         {
             add(e, "S_NOT", "must not match".into())
         }
+    }
+}
+// JSON.parse uses IEEE-754 numbers: 1, 1.0 and 1e0 have the same canonical value.
+// Preserve every ordinary object field; value-type defaulting belongs to a later phase.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b)))
+        }
+        _ => a == b,
     }
 }
 fn kind(v: &Value) -> &'static str {
@@ -558,5 +575,16 @@ mod tests {
             .code,
             "S_REF"
         );
+    }
+
+    #[test]
+    fn canonical_json_number_equality() {
+        let schemas = Schemas::default();
+        for sc in [json!({"const": 1}), json!({"enum": [1]})] {
+            assert!(schemas.check(&sc, &json!(1.0), "$", &sc, "").is_empty());
+        }
+        let sc = json!({"uniqueItems": true});
+        let values: Value = serde_json::from_str(r#"[{"x":1,"y":-0.0},{"y":0,"x":1.0}]"#).unwrap();
+        assert!(!schemas.check(&sc, &values, "$", &sc, "").is_empty());
     }
 }
