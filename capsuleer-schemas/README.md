@@ -618,6 +618,42 @@ The valid examples must pass together. Each invalid example must be refused for 
 It also accepts a `capsuleer/schema-index@1` manifest to check against the installed schema files.
 The example run stops at the first failed check.
 
+## State machines
+
+A `state_machine` capsule declares `machine.states`, `initial`, `transitions` and
+`max_steps_per_event`. Each state has a token `name` and ordered `entry` and `exit`
+arrays of owned action capsule IDs. Each transition declares `from`, `to`, a
+catalogued `event`, integer `priority` and an optional `guard` port reference.
+The highest priority eligible transition runs first. Its exit actions run before
+the state changes, then its target's entry actions run. Initial entry runs when
+the machine starts. A guard selects only on a known true value; an omitted guard
+makes a transition unconditional for its event.
+
+Guards read boolean output ports from children in the machine's `nodes` host.
+Actions run those children's catalogued ops. `set` and `effect` steps can be
+machine actions; other script control steps belong in a script called through
+`use`. The ordinary op signatures, required inputs, unit checks, effect approval
+and timeout rules still apply. Local variables may belong to a machine.
+Machines can wire their children and are covered by the existing node, fan and
+component-depth limits. An effect or set child must appear in an entry or exit.
+
+Unknown states or events, ambiguous equal priorities for one state/event,
+unreachable states and cycles consisting entirely of unguarded transitions are
+refused. Guarded cycles have the explicit per-event transition limit. That limit
+cannot exceed the catalogue's `logic.step_budget` ceiling. The checker also
+bounds transition dispatches plus entry/exit action invocations against the
+effective run step budget, including applicable system overrides. Guard evaluation,
+called components, time, memory and emitted causal chains share the run budgets;
+the runtime enforces these counters and fails an exhausted limit with its coded
+run error. This schema change does not execute machines.
+
+For example, `casmachines.popout` in [state-machines.json](examples/valid/state-machines.json)
+starts `docked`. `gesture.long_press` moves it to `floating`, where ordered entry
+actions set its local mode and invoke `open_capsule` on the event's capsule.
+A guarded `gesture.press` returns it to `docked`. The same fixture expresses drag
+release deltas, a bar's hidden/visible modes and compact/full layout switching.
+Drag events arrive once on release; pointer tracking remains the renderer's job.
+
 ## Open, not in version 1
 
 - Each renderer's input contract (`content.props`)
