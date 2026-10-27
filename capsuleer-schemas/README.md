@@ -743,10 +743,10 @@ against it before the compiler emits one. An image holds:
 |---|---|
 | `format_version`, `built_against` | The image format (1), the setting catalogue and core versions, and every schema `$id`. The runtime refuses an image built against catalogue or core versions it doesn't ship. |
 | `capsules` | Every capsule, keyed by id: revision, type, `renderer` (the catalogue renderer id from its type), owner, text, content, bindings, state fields and logic as in the world, and every port resolved from its op, type and declarations. References are pinned: `home` and `family.of` carry the revision, and `pins` pins any capsule reference inside copied fields. A family member is expanded: the fields it takes from its family are copied in and listed in `family.provides`. |
-| `capsules.*.settings` | Per setting, the type's policy and, unless it's off, all six layers in resolution order: `catalogue_default`, `type_default`, `own`, `shared`, `personal`, `global_override`. A layer is a value with its source, `empty`, a runtime `store` (system, shared, locale, personal or override, as the setting's scopes allow) or `closed` (the type locks it, or the scopes don't allow it). Every setting the type turns off, locks or hides is listed, and so is every setting with a type default or an own value. Any other setting resolves plainly: policy on, catalogue default, the stores its scopes allow. |
+| `capsules.*.settings` | Per setting, the type's policy and, unless it's off, all six layers in resolution order: `catalogue_default`, `type_default`, `own`, `shared`, `personal`, `global_override`. A layer is a value with its source, `empty`, a runtime `store` (system, shared, locale, personal or override, as the setting's scopes allow) or `closed` because the scopes don't allow it. A setting the type locks has its own layer shape: `own`, `shared`, `personal` and `global_override` are all `closed: locked`, so nothing can override the type default. Every setting the type turns off, locks or hides is listed, and so is every setting with a type default or an own value. Any other setting resolves plainly: policy on, catalogue default, the stores its scopes allow. |
 | `capsules.*.capabilities` | The capability list (ARC-0022), empty until IMP-0026. |
 | `programs` | Each program's nodes in evaluation order (every node after the nodes that feed it, ties broken by capsule id), its wires and its verdict. |
-| `scripts` | Each script's steps and its flow graph as edges (step, exit, step). |
+| `scripts` | Each script's steps; its flow graph as edges (step, exit, step), a catch edge keeping the error `codes` it handles; its data wires between steps; and its `finally` entry, when it has one. |
 | `text` | Per locale, every world text entry (from text documents and packages) that the image names. Catalogue text comes with the catalogue version. |
 
 Every compiled part carries a `source`: the capsule, type, catalogue part, package or text document it came from and a
@@ -762,15 +762,37 @@ The same world always gives the same bytes. An image is canonical JSON:
   exponent between 1e-6 and 1e21, and -0 written as 0. Exact decimals stay strings, as they are in the world.
 - Anything without a meaningful order is an object keyed by id, so key order fixes it. Arrays follow their own rule:
   ports by direction (in before out), then name; wires by target capsule, then port; script steps by capsule id;
-  edges by source step, exit, then target step; `family.provides` and `capabilities` sorted; program order as above.
+  edges by source step, exit, target step, then codes; catch `codes`, `family.provides` and `capabilities` sorted;
+  program order as above.
 
 `node capsuleer-schemas/app-image.test.mjs` checks the examples in `examples/app-image/` against the schema, using the
-same keyword subset as validate.mjs. `valid/damp-and-loop.json` is built by hand from the catalogue and core with the
-valid examples `program-damp`, `rule-gate`, `rule-minimum`, `cell-family`, `cell-humidity`, `loop-exits-effects` and
-`text.en-GB`. The test checks that the image is canonical and holds exactly that world's capsules, programs and scripts,
-with their revisions, types and renderers. It also checks that every source names a field that exists. Each file in
-`invalid/` applies changes to the valid image and must be refused for its stated reason: a wire with no source, a setting
-missing a layer, a home without its revision, a flow edge naming a bare step id, and a renderer id that isn't a token.
+same keyword subset as validate.mjs. Each valid image is built by hand from the catalogue and core with these valid examples:
+
+| Image | Built from | It covers |
+|---|---|---|
+| `valid/damp-and-loop.json` | `program-damp`, `rule-gate`, `rule-minimum`, `cell-family`, `cell-humidity`, `loop-exits-effects`, `text.en-GB` | a program, a family, a loop script |
+| `valid/alerts-and-errors.json` | `logic-script`, `error-handling`, `text.en-GB` | script data wires, catch codes, a finally entry |
+
+For each image, the test checks that:
+
+- it is canonical;
+- it holds exactly its world's capsules, programs and scripts, with their revisions, types and renderers;
+- every wire, flow edge, catch filter and finally entry survives;
+- every source names a field that exists.
+
+Each file in `invalid/` applies changes to a valid image and must be refused for its stated reason:
+
+- a program wire with no source;
+- a script wire with no source;
+- a setting missing a layer;
+- a locked setting with an own value;
+- catch codes on a non-catch exit;
+- a home without its revision;
+- a flow edge naming a bare step id;
+- a renderer id that isn't a token.
+
+Where a refused image gives a `fix`, the fixed image must pass, so it fails only for that reason.
+`examples/app-image/.gitattributes` keeps the images' line feeds in every checkout.
 
 ## Open, not in version 1
 

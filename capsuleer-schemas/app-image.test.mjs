@@ -1,5 +1,5 @@
 // trace: BRN-0007 BRN-0010 BRN-0011 BRN-0012 BRN-0013 BRN-0015 BRN-0016 BRN-0019 BRN-0021 BRN-0022 BRN-0024 BRN-0025 BRN-0027 BRN-0028 BRN-0030 BRN-0038 REQ-0007 REQ-0011 REQ-0012 REQ-0014 REQ-0023 REQ-0024 ARC-0011 IMP-0009 TST-0007
-// Checks the app image schema on its examples: the valid image passes, is canonical, matches the world it was built
+// Checks the app image schema on its examples: each valid image passes, is canonical, matches the world it was built
 // from and every source it names exists there; each refused image fails for its stated reason.
 //   node capsuleer-schemas/app-image.test.mjs
 import assert from 'node:assert/strict'
@@ -11,8 +11,11 @@ import { BASE, ROOT, canonical, newWorld, load, meaning, effectiveOp } from './v
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const jsonIn = dir => readdirSync(dir).filter(f => f.endsWith('.json')).sort()
 const IMAGES = join(ROOT, 'examples/app-image')
-// The valid image is built by hand from this world: the catalogue and core with these valid examples.
-const WORLD = ['program-damp', 'rule-gate', 'rule-minimum', 'cell-family', 'cell-humidity', 'loop-exits-effects', 'text.en-GB']
+// Each valid image is built by hand from its world: the catalogue and core with these valid examples.
+const WORLDS = {
+  'alerts-and-errors.json': ['logic-script', 'error-handling', 'text.en-GB'],
+  'damp-and-loop.json': ['program-damp', 'rule-gate', 'rule-minimum', 'cell-family', 'cell-humidity', 'loop-exits-effects', 'text.en-GB'],
+}
 
 // validate.mjs's JSON Schema subset, the same keywords with the same meaning; it doesn't export its checker.
 const schemas = new Map(jsonIn(join(ROOT, 'schemas')).filter(f => f !== 'index.json').map(f => read(join(ROOT, 'schemas', f))).map(s => [s.$id, s]))
@@ -82,72 +85,93 @@ const checkImage = (image, label) => { const errs = []; check(imageSchema, image
 const steps = pointer => pointer.split('/').slice(1).map(p => p.replaceAll('~1', '/').replaceAll('~0', '~'))
 const at = (doc, pointer) => steps(pointer).reduce((node, key) => node?.[key], doc)
 
-// The valid image: passes, is written canonically and holds exactly its world, with every source resolvable.
-const [validName] = jsonIn(join(IMAGES, 'valid'))
-const bytes = readFileSync(join(IMAGES, 'valid', validName), 'utf8'), image = JSON.parse(bytes)
-assert.deepEqual(checkImage(image, validName), [], `${validName} is a valid image`)
-assert.equal(bytes, canonical(image) + '\n', `${validName} is canonical JSON with one closing line feed`)
-
-const world = newWorld(), loadErrors = []
-load([...BASE, ...WORLD.map(name => join(ROOT, 'examples/valid', `${name}.json`))], world, loadErrors)
-assert.deepEqual([...loadErrors, ...meaning(world)], [], 'the stated world is valid on its own')
 const settingsDoc = read(join(ROOT, 'catalogue/settings.json')), core = read(join(ROOT, 'catalogue/core.json'))
-assert.deepEqual(image.built_against, { setting_catalogue: settingsDoc.version, core: core.version, schemas: [...schemas.keys()].sort() })
-assert.deepEqual(Object.keys(image.capsules).sort(), [...world.capsules.keys()].sort(), 'every capsule in the world, and only those')
-for (const [id, entry] of Object.entries(image.capsules)) {
-  const c = world.capsules.get(id)
-  assert.deepEqual([entry.revision, entry.type, entry.renderer], [c.revision, c.type, world.types.get(c.type.id).renderer], `${id} identity and renderer`)
-  const names = entry.ports.map(p => `${p.direction} ${p.name}`)
-  assert.deepEqual(names, [...names].sort(), `${id} ports in order`)
-}
-const byOp = name => [...world.capsules.values()].filter(c => effectiveOp(world, c)?.name === name).map(c => c.id).sort()
-assert.deepEqual(Object.keys(image.programs).sort(), byOp('program'))
-assert.deepEqual(Object.keys(image.scripts).sort(), byOp('script'))
-for (const [id, program] of Object.entries(image.programs)) {
-  const place = new Map(program.order.map((n, i) => [n.capsule, i]))
-  for (const w of program.wires) if (place.has(w.from.capsule)) assert(place.get(w.from.capsule) < place.get(w.to.capsule), `${id} evaluates ${w.from.capsule} before ${w.to.capsule}`)
-  const targets = program.wires.map(w => `${w.to.capsule} ${w.to.port}`)
-  assert.deepEqual(targets, [...targets].sort(), `${id} wires in order`)
-}
-for (const [id, script] of Object.entries(image.scripts)) {
-  const stepIds = script.steps.map(s => s.capsule), edges = script.edges.map(e => [e.from.capsule, e.exit, e.to.capsule])
-  assert.deepEqual(stepIds, [...stepIds].sort(), `${id} steps in order`)
-  assert.deepEqual(edges, [...edges].sort((a, b) => canonical(a) < canonical(b) ? -1 : 1), `${id} edges in order`)
-  assert.equal(script.edges.length, world.capsules.get(id).flow.length, `${id} keeps every flow edge`)
-}
+const sortedCanonical = list => [...list].sort((a, b) => canonical(a) < canonical(b) ? -1 : canonical(a) > canonical(b) ? 1 : 0)
+const wireKeys = wires => sortedCanonical(wires.map(w => [w.from.capsule, w.from.port, w.to.capsule, w.to.port]))
 
-// Every source points at a field that exists in the document it names.
-const packages = new Map(WORLD.map(name => read(join(ROOT, 'examples/valid', `${name}.json`))).filter(d => d.schema === 'capsuleer/package@1').map(d => [d.name, d]))
-const textDocs = WORLD.map(name => read(join(ROOT, 'examples/valid', `${name}.json`))).filter(d => d.schema === 'capsuleer/text@1')
-const documentOf = s => s.capsule ? world.capsules.get(s.capsule) : s.type ? world.types.get(s.type)
-  : s.catalogue ? { settings: settingsDoc, core }[s.catalogue] : s.package ? packages.get(s.package)
-  : textDocs.find(d => d.locale === s.text && at(d, s.path) !== undefined)
-let sources = 0
-const visit = (node, where) => {
-  if (Array.isArray(node)) return node.forEach((n, i) => visit(n, `${where}[${i}]`))
-  if (!node || typeof node !== 'object') return
-  if (node.source && typeof node.source === 'object' && 'path' in node.source) {
-    const doc = documentOf(node.source)
-    assert(doc && at(doc, node.source.path) !== undefined, `${where}: source ${canonical(node.source)} does not exist in the world`)
-    sources++
+// Each valid image: passes, is written canonically and holds exactly its world, with every source resolvable.
+assert.deepEqual(jsonIn(join(IMAGES, 'valid')), Object.keys(WORLDS).sort(), 'every valid image names its world')
+const summary = []
+for (const [validName, files] of Object.entries(WORLDS)) {
+  const bytes = readFileSync(join(IMAGES, 'valid', validName), 'utf8'), image = JSON.parse(bytes)
+  assert.deepEqual(checkImage(image, validName), [], `${validName} is a valid image`)
+  assert.equal(bytes, canonical(image) + '\n', `${validName} is canonical JSON with one closing line feed`)
+
+  const world = newWorld(), loadErrors = []
+  load([...BASE, ...files.map(name => join(ROOT, 'examples/valid', `${name}.json`))], world, loadErrors)
+  assert.deepEqual([...loadErrors, ...meaning(world)], [], `${validName}: its world is valid on its own`)
+  assert.deepEqual(image.built_against, { setting_catalogue: settingsDoc.version, core: core.version, schemas: [...schemas.keys()].sort() })
+  assert.deepEqual(Object.keys(image.capsules).sort(), [...world.capsules.keys()].sort(), `${validName}: every capsule in the world, and only those`)
+  for (const [id, entry] of Object.entries(image.capsules)) {
+    const c = world.capsules.get(id)
+    assert.deepEqual([entry.revision, entry.type, entry.renderer], [c.revision, c.type, world.types.get(c.type.id).renderer], `${id} identity and renderer`)
+    const names = entry.ports.map(p => `${p.direction} ${p.name}`)
+    assert.deepEqual(names, [...names].sort(), `${id} ports in order`)
   }
-  for (const [k, v] of Object.entries(node)) if (k !== 'source') visit(v, `${where}.${k}`)
-}
-visit(image, validName)
-for (const [id, entry] of Object.entries(image.capsules)) for (const p of entry.family?.provides ?? [])
-  assert.deepEqual(at(entry, p), at(world.capsules.get(entry.family.of.capsule), p), `${id} takes ${p} from its family`)
+  const byOp = name => [...world.capsules.values()].filter(c => effectiveOp(world, c)?.name === name).map(c => c.id).sort()
+  assert.deepEqual(Object.keys(image.programs).sort(), byOp('program'))
+  assert.deepEqual(Object.keys(image.scripts).sort(), byOp('script'))
+  for (const [id, program] of Object.entries(image.programs)) {
+    const place = new Map(program.order.map((n, i) => [n.capsule, i]))
+    for (const w of program.wires) if (place.has(w.from.capsule)) assert(place.get(w.from.capsule) < place.get(w.to.capsule), `${id} evaluates ${w.from.capsule} before ${w.to.capsule}`)
+    const targets = program.wires.map(w => `${w.to.capsule} ${w.to.port}`)
+    assert.deepEqual(targets, [...targets].sort(), `${id} wires in order`)
+    assert.deepEqual(wireKeys(program.wires), wireKeys(world.capsules.get(id).wires ?? []), `${id} keeps every wire`)
+  }
+  for (const [id, script] of Object.entries(image.scripts)) {
+    const c = world.capsules.get(id), stepIds = script.steps.map(s => s.capsule)
+    const edges = script.edges.map(e => [e.from.capsule, e.exit, e.to.capsule, e.codes ?? []])
+    assert.deepEqual(stepIds, [...stepIds].sort(), `${id} steps in order`)
+    assert.deepEqual(edges, sortedCanonical(edges), `${id} edges in order`)
+    for (const e of script.edges) if (e.codes) assert.deepEqual(e.codes, [...e.codes].sort(), `${id} catch codes in order`)
+    // Every flow edge, with its catch codes, every data wire and the finally entry survive compilation.
+    assert.deepEqual(sortedCanonical(edges), sortedCanonical(c.flow.map(e => [e.from, e.exit, e.to, [...(e.codes ?? [])].sort()])), `${id} keeps every flow edge and catch filter`)
+    const targets = script.wires.map(w => `${w.to.capsule} ${w.to.port}`)
+    assert.deepEqual(targets, [...targets].sort(), `${id} wires in order`)
+    assert.deepEqual(wireKeys(script.wires), wireKeys(c.wires ?? []), `${id} keeps every data wire`)
+    assert.equal(script.finally?.capsule, c.finally ?? undefined, `${id} keeps its finally entry`)
+  }
 
-// Each refused image is the valid one with stated changes, and fails for its stated reason.
+  // Every source points at a field that exists in the document it names.
+  const docs = files.map(name => read(join(ROOT, 'examples/valid', `${name}.json`)))
+  const packages = new Map(docs.filter(d => d.schema === 'capsuleer/package@1').map(d => [d.name, d]))
+  const textDocs = docs.filter(d => d.schema === 'capsuleer/text@1')
+  const documentOf = s => s.capsule ? world.capsules.get(s.capsule) : s.type ? world.types.get(s.type)
+    : s.catalogue ? { settings: settingsDoc, core }[s.catalogue] : s.package ? packages.get(s.package)
+    : textDocs.find(d => d.locale === s.text && at(d, s.path) !== undefined)
+  let sources = 0
+  const visit = (node, where) => {
+    if (Array.isArray(node)) return node.forEach((n, i) => visit(n, `${where}[${i}]`))
+    if (!node || typeof node !== 'object') return
+    if (node.source && typeof node.source === 'object' && 'path' in node.source) {
+      const doc = documentOf(node.source)
+      assert(doc && at(doc, node.source.path) !== undefined, `${where}: source ${canonical(node.source)} does not exist in the world`)
+      sources++
+    }
+    for (const [k, v] of Object.entries(node)) if (k !== 'source') visit(v, `${where}.${k}`)
+  }
+  visit(image, validName)
+  for (const [id, entry] of Object.entries(image.capsules)) for (const p of entry.family?.provides ?? [])
+    assert.deepEqual(at(entry, p), at(world.capsules.get(entry.family.of.capsule), p), `${id} takes ${p} from its family`)
+  summary.push(`${validName} (${Object.keys(image.capsules).length} capsules, ${Object.keys(image.scripts).length} scripts, ${sources} sources)`)
+}
+
+// Each refused image is a valid one with stated changes and fails for its stated reason. A fix, where given, makes it
+// valid again, so it fails only for that reason.
+const apply = (doc, changes, name) => {
+  for (const change of changes) {
+    const keys = steps(change.path), last = keys.pop(), parent = keys.reduce((node, key) => node?.[key], doc)
+    assert(parent && (!change.remove || last in parent), `${name}: ${change.path} exists`)
+    if (change.remove) delete parent[last]; else parent[last] = change.value
+  }
+  return doc
+}
 const refused = jsonIn(join(IMAGES, 'invalid'))
 assert(refused.length >= 5, 'refused images exist')
 for (const name of refused) {
-  const spec = read(join(IMAGES, 'invalid', name)), copy = structuredClone(read(join(IMAGES, 'valid', spec.base)))
-  for (const change of spec.changes) {
-    const keys = steps(change.path), last = keys.pop(), parent = keys.reduce((node, key) => node[key], copy)
-    assert(parent && last in parent, `${name}: ${change.path} exists in ${spec.base}`)
-    if (change.remove) delete parent[last]; else parent[last] = change.value
-  }
+  const spec = read(join(IMAGES, 'invalid', name)), copy = apply(structuredClone(read(join(IMAGES, 'valid', spec.base))), spec.changes, name)
   const errs = checkImage(copy, name)
   assert(errs.some(e => e.includes(spec.expect)), `${name} is refused with "${spec.expect}"; got ${JSON.stringify(errs)}`)
+  if (spec.fix) assert.deepEqual(checkImage(apply(copy, spec.fix, name), name), [], `${name} passes once fixed`)
 }
-console.log(`PASS app image: ${validName} (${Object.keys(image.capsules).length} capsules, ${sources} sources) and ${refused.length} refused images`)
+console.log(`PASS app image: ${summary.join(', ')} and ${refused.length} refused images`)

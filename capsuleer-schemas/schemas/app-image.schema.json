@@ -136,26 +136,44 @@
         { "type": "object", "additionalProperties": false, "required": ["policy", "source"], "properties": { "policy": { "const": "off" }, "source": { "$ref": "#/$defs/Source" } } },
         {
           "type": "object", "additionalProperties": false, "required": ["policy", "layers", "source"],
-          "properties": { "policy": { "enum": ["on", "locked", "hidden"] }, "layers": { "$ref": "#/$defs/Layers" }, "source": { "$ref": "#/$defs/Source" } }
+          "properties": { "policy": { "enum": ["on", "hidden"] }, "layers": { "$ref": "#/$defs/Layers" }, "source": { "$ref": "#/$defs/Source" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["policy", "layers", "source"],
+          "properties": { "policy": { "const": "locked" }, "layers": { "$ref": "#/$defs/LockedLayers" }, "source": { "$ref": "#/$defs/Source" } }
         }
       ]
     },
     "Layers": {
-      "description": "All six layers, always. A locked setting closes every layer above type_default.",
+      "description": "All six layers, always, for a setting that is on or hidden. A layer is closed only where the setting's scopes don't allow it.",
       "type": "object", "additionalProperties": false,
       "required": ["catalogue_default", "type_default", "own", "shared", "personal", "global_override"],
       "properties": {
         "catalogue_default": { "$ref": "#/$defs/Fixed" },
         "type_default": { "oneOf": [{ "$ref": "#/$defs/Fixed" }, { "$ref": "#/$defs/Empty" }] },
-        "own": { "oneOf": [{ "$ref": "#/$defs/Fixed" }, { "$ref": "#/$defs/Empty" }, { "$ref": "#/$defs/Closed" }] },
-        "shared": { "description": "The everyone-wide store: system, shared or locale, as the setting's scopes say.", "oneOf": [{ "$ref": "#/$defs/Closed" }, { "type": "object", "additionalProperties": false, "required": ["store", "source"], "properties": { "store": { "enum": ["system", "shared", "locale"] }, "source": { "$ref": "#/$defs/Source" } } }] },
-        "personal": { "oneOf": [{ "$ref": "#/$defs/Closed" }, { "type": "object", "additionalProperties": false, "required": ["store", "source"], "properties": { "store": { "const": "personal" }, "source": { "$ref": "#/$defs/Source" } } }] },
-        "global_override": { "oneOf": [{ "$ref": "#/$defs/Closed" }, { "type": "object", "additionalProperties": false, "required": ["store", "source"], "properties": { "store": { "const": "override" }, "source": { "$ref": "#/$defs/Source" } } }] }
+        "own": { "oneOf": [{ "$ref": "#/$defs/Fixed" }, { "$ref": "#/$defs/Empty" }] },
+        "shared": { "description": "The everyone-wide store: system, shared or locale, as the setting's scopes say.", "oneOf": [{ "$ref": "#/$defs/ClosedByScope" }, { "type": "object", "additionalProperties": false, "required": ["store", "source"], "properties": { "store": { "enum": ["system", "shared", "locale"] }, "source": { "$ref": "#/$defs/Source" } } }] },
+        "personal": { "oneOf": [{ "$ref": "#/$defs/ClosedByScope" }, { "type": "object", "additionalProperties": false, "required": ["store", "source"], "properties": { "store": { "const": "personal" }, "source": { "$ref": "#/$defs/Source" } } }] },
+        "global_override": { "type": "object", "additionalProperties": false, "required": ["store", "source"], "properties": { "store": { "const": "override" }, "source": { "$ref": "#/$defs/Source" } } }
+      }
+    },
+    "LockedLayers": {
+      "description": "All six layers of a setting the type locks: it resolves to the type default (or the catalogue default without one), so every layer above type_default is closed and nothing can override it.",
+      "type": "object", "additionalProperties": false,
+      "required": ["catalogue_default", "type_default", "own", "shared", "personal", "global_override"],
+      "properties": {
+        "catalogue_default": { "$ref": "#/$defs/Fixed" },
+        "type_default": { "oneOf": [{ "$ref": "#/$defs/Fixed" }, { "$ref": "#/$defs/Empty" }] },
+        "own": { "$ref": "#/$defs/ClosedByLock" },
+        "shared": { "$ref": "#/$defs/ClosedByLock" },
+        "personal": { "$ref": "#/$defs/ClosedByLock" },
+        "global_override": { "$ref": "#/$defs/ClosedByLock" }
       }
     },
     "Fixed": { "description": "A value compiled into the image.", "type": "object", "additionalProperties": false, "required": ["value", "source"], "properties": { "value": {}, "source": { "$ref": "#/$defs/Source" } } },
     "Empty": { "description": "Nothing at this layer.", "type": "object", "additionalProperties": false, "required": ["empty"], "properties": { "empty": { "const": true } } },
-    "Closed": { "description": "This layer can't hold a value: the type locks the setting, or the setting's scopes don't allow it.", "type": "object", "additionalProperties": false, "required": ["closed", "source"], "properties": { "closed": { "enum": ["locked", "scope"] }, "source": { "$ref": "#/$defs/Source" } } },
+    "ClosedByScope": { "description": "This layer can't hold a value: the setting's scopes don't allow it.", "type": "object", "additionalProperties": false, "required": ["closed", "source"], "properties": { "closed": { "const": "scope" }, "source": { "$ref": "#/$defs/Source" } } },
+    "ClosedByLock": { "description": "This layer can't hold a value: the type locks the setting.", "type": "object", "additionalProperties": false, "required": ["closed", "source"], "properties": { "closed": { "const": "locked" }, "source": { "$ref": "#/$defs/Source" } } },
     "Program": {
       "type": "object", "additionalProperties": false, "required": ["revision", "order", "wires", "source"],
       "properties": {
@@ -175,7 +193,7 @@
       "properties": { "from": { "$ref": "#/$defs/PortPin" }, "to": { "$ref": "#/$defs/PortPin" }, "source": { "$ref": "#/$defs/Source" } }
     },
     "Script": {
-      "type": "object", "additionalProperties": false, "required": ["revision", "steps", "edges", "source"],
+      "type": "object", "additionalProperties": false, "required": ["revision", "steps", "edges", "wires", "source"],
       "properties": {
         "revision": { "type": "integer", "minimum": 1 },
         "steps": {
@@ -184,13 +202,22 @@
           "items": { "type": "object", "additionalProperties": false, "required": ["capsule", "revision", "source"], "properties": { "capsule": { "$ref": "#/$defs/CapsuleId" }, "revision": { "type": "integer", "minimum": 1 }, "source": { "$ref": "#/$defs/Source" } } }
         },
         "edges": {
-          "description": "The flow graph, sorted by source step, then exit, then target step.",
+          "description": "The flow graph, sorted by source step, then exit, then target step, then codes.",
           "type": "array",
           "items": {
             "type": "object", "additionalProperties": false, "required": ["from", "exit", "to", "source"],
-            "properties": { "from": { "$ref": "#/$defs/Pin" }, "exit": { "$ref": "urn:capsuleer:value-types:1#/$defs/Token" }, "to": { "$ref": "#/$defs/Pin" }, "source": { "$ref": "#/$defs/Source" } }
+            "properties": {
+              "from": { "$ref": "#/$defs/Pin" },
+              "exit": { "$ref": "urn:capsuleer:value-types:1#/$defs/Token" },
+              "to": { "$ref": "#/$defs/Pin" },
+              "codes": { "description": "Only on a catch exit: the error codes it handles, sorted. Omitted means every error.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "urn:capsuleer:value-types:1#/$defs/Token" } },
+              "source": { "$ref": "#/$defs/Source" }
+            },
+            "anyOf": [{ "properties": { "exit": { "const": "catch" } } }, { "not": { "required": ["codes"] } }]
           }
         },
+        "wires": { "description": "Data wires between the script's steps and its interface, sorted by target capsule, then target port.", "type": "array", "items": { "$ref": "#/$defs/Wire" } },
+        "finally": { "description": "The cleanup entry every path passes, when the script has one.", "type": "object", "additionalProperties": false, "required": ["capsule", "revision", "source"], "properties": { "capsule": { "$ref": "#/$defs/CapsuleId" }, "revision": { "type": "integer", "minimum": 1 }, "source": { "$ref": "#/$defs/Source" } } },
         "source": { "$ref": "#/$defs/Source" }
       }
     },
