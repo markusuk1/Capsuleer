@@ -732,6 +732,46 @@ regressions. The tests write only to a fresh system temporary directory and remo
 it afterwards, so they can run in a read-only checkout. JSON uses sorted keys and
 LF endings so regeneration is byte-identical.
 
+<!-- trace: BRN-0007 BRN-0010 BRN-0011 BRN-0012 BRN-0013 BRN-0015 BRN-0016 BRN-0019 BRN-0021 BRN-0022 BRN-0024 BRN-0025 BRN-0027 BRN-0028 BRN-0030 BRN-0038 REQ-0023 REQ-0024 ARC-0011 IMP-0009 -->
+## App image
+
+The app image is what the compiler writes for a world that passes and the only thing the renderer and runtime read
+(ARC-0011). `schemas/app-image.schema.json` (`capsuleer/app-image@1`) pins the format so both sides can be built
+against it before the compiler emits one. An image holds:
+
+| Field | What it holds |
+|---|---|
+| `format_version`, `built_against` | The image format (1), the setting catalogue and core versions, and every schema `$id`. The runtime refuses an image built against catalogue or core versions it doesn't ship. |
+| `capsules` | Every capsule, keyed by id: revision, type, `renderer` (the catalogue renderer id from its type), owner, text, content, bindings, state fields and logic as in the world, and every port resolved from its op, type and declarations. References are pinned: `home` and `family.of` carry the revision, and `pins` pins any capsule reference inside copied fields. A family member is expanded: the fields it takes from its family are copied in and listed in `family.provides`. |
+| `capsules.*.settings` | Per setting, the type's policy and, unless it's off, all six layers in resolution order: `catalogue_default`, `type_default`, `own`, `shared`, `personal`, `global_override`. A layer is a value with its source, `empty`, a runtime `store` (system, shared, locale, personal or override, as the setting's scopes allow) or `closed` (the type locks it, or the scopes don't allow it). Every setting the type turns off, locks or hides is listed, and so is every setting with a type default or an own value. Any other setting resolves plainly: policy on, catalogue default, the stores its scopes allow. |
+| `capsules.*.capabilities` | The capability list (ARC-0022), empty until IMP-0026. |
+| `programs` | Each program's nodes in evaluation order (every node after the nodes that feed it, ties broken by capsule id), its wires and its verdict. |
+| `scripts` | Each script's steps and its flow graph as edges (step, exit, step). |
+| `text` | Per locale, every world text entry (from text documents and packages) that the image names. Catalogue text comes with the catalogue version. |
+
+Every compiled part carries a `source`: the capsule, type, catalogue part, package or text document it came from and a
+JSON Pointer to the field. That is the source map, and because the schema requires it, a part with no source in the
+world can't be written. Renderer ids must be catalogue tokens, and every reference is a pinned `{capsule, revision}`.
+
+The same world always gives the same bytes. An image is canonical JSON:
+
+- UTF-8, with object keys sorted by UTF-16 code unit at every level, as `canonical()` in validate.mjs does.
+- No insignificant whitespace, and one line feed at the end of the file.
+- Strings escaped only where JSON requires it (quote, backslash, control characters).
+- Numbers in ECMAScript's shortest round-trip form: no plus sign, no leading zeros, no trailing fractional zeros, no
+  exponent between 1e-6 and 1e21, and -0 written as 0. Exact decimals stay strings, as they are in the world.
+- Anything without a meaningful order is an object keyed by id, so key order fixes it. Arrays follow their own rule:
+  ports by direction (in before out), then name; wires by target capsule, then port; script steps by capsule id;
+  edges by source step, exit, then target step; `family.provides` and `capabilities` sorted; program order as above.
+
+`node capsuleer-schemas/app-image.test.mjs` checks the examples in `examples/app-image/` against the schema, using the
+same keyword subset as validate.mjs. `valid/damp-and-loop.json` is built by hand from the catalogue and core with the
+valid examples `program-damp`, `rule-gate`, `rule-minimum`, `cell-family`, `cell-humidity`, `loop-exits-effects` and
+`text.en-GB`. The test checks that the image is canonical and holds exactly that world's capsules, programs and scripts,
+with their revisions, types and renderers. It also checks that every source names a field that exists. Each file in
+`invalid/` applies changes to the valid image and must be refused for its stated reason: a wire with no source, a setting
+missing a layer, a home without its revision, a flow edge naming a bare step id, and a renderer id that isn't a token.
+
 ## Open, not in version 1
 
 - Each renderer's input contract (`content.props`)
