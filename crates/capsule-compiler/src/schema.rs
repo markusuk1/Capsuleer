@@ -4,7 +4,6 @@ use crate::{entries, list, s, Diagnostic, Phase};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::Path,
 };
 
@@ -52,19 +51,10 @@ impl Schemas {
             if path.file_name().is_some_and(|n| n == "index.json") {
                 continue;
             }
-            let doc = match fs::read(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()))
-            {
+            let doc = match crate::read_json(&path) {
                 Ok(d) => d,
                 Err(e) => {
-                    errors.push(Diagnostic::new(
-                        Phase::Parse,
-                        "P_JSON",
-                        "",
-                        &path.display().to_string(),
-                        e,
-                    ));
+                    errors.push(e);
                     continue;
                 }
             };
@@ -460,6 +450,7 @@ fn kind(v: &Value) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use super::*;
     use serde_json::json;
 

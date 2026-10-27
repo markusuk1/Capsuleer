@@ -5,11 +5,12 @@ This stage ports parse and schema checking. Resolve, types, logic and text remai
 for later tickets. Full S3 parity and acceptance of ARC-0009 still depend on those
 stages; `validate.mjs` remains the complete checker.
 
-The verified schema baseline is `006b4ba7509456b7d9740d1523c3f89bb5be1c52`.
+The schema baseline is `64602fcaea69ac65241e8beb4d1ba53b80893630`, with the
+shared parse-contract corrections in this change.
 The differential harness also prints a SHA-256 of the reference source, schemas,
 catalogue and corpus bytes, so local schema edits are visible in its evidence.
 The verified digest is
-`9f190a615f1a23f58291890e43acb8582d60d7049a88b3ba7b3b4da42e4a469b`.
+`f2c74d37f4750b8a8ae8d7def05b0350b2531529c6e77243cc46c3e64e91e57d`.
 
 ## Ported checks and command
 
@@ -27,7 +28,12 @@ range, with revision semantics deferred to resolve. The test harness uses
 `--corpus-entry FILE` to replace a selected valid example once in its baseline.
 
 Parse gathers all JSON/read failures across the inputs and schema set, including
-the index. Any parse failure stops schema checking. Schema checking visits every
+the index. Both checkers refuse nesting beyond 64 combined object/array levels
+with `P_JSON_DEPTH` (the root container counts as level 1). Unpaired UTF-16
+surrogate escapes in strings or keys use `P_JSON_SURROGATE`; valid pairs and
+escaped backslash text remain accepted. These checks run before JSON decoding,
+including on schemas, catalogue documents and the index. Other syntax failures
+use `P_JSON`. Any parse failure stops schema checking. Schema checking visits every
 parsed document and gathers independent failures within each entry. It checks
 the index, declared document tags, references and the reference checker's JSON
 Schema keyword subset: types, const/enum, object and array constraints, numeric
@@ -59,11 +65,14 @@ integration test. Node executes the reference checker only in the test harness.
 It compares parse and schema verdicts separately; it does not treat a semantic
 refusal as a schema refusal or require an unported world to pass.
 
-Final corpus result: **320 agreements in parse, 320 in schema, zero
-disagreements**, covering all 42 valid and 278 refused examples. A refused
+Final corpus result: **322 agreements in parse, 320 in schema, zero
+disagreements**, covering all 42 valid and 280 refused examples. The two parse
+refusals skip schema checking. A refused
 example can pass schema checking when its problem belongs to a later phase.
-Supplemental probes give eight parse agreements and five schema agreements;
-three skip schema after a parse failure. They verify malformed JSON, closed
+Supplemental probes give 24 parse agreements and 12 schema agreements;
+12 skip schema after a parse failure. They verify the 64/65-level boundary for
+arrays and mixed containers, the review's deeper input, paired/unpaired
+surrogates, escaped string content, malformed JSON, closed
 document tags, phase cutoffs, all failing entries, capsule IDs and paths,
 deterministic diagnostics, and CLI argument refusals.
 
@@ -83,8 +92,12 @@ Findings fixed in Rust:
   `1` from `1.0` in const/enum checks and nested uniqueness. Recursive
   JavaScript-compatible numeric equality fixes those checks.
 
-No reference-validator or schema fixes were needed. No loosely specified rule
-was found in the ported corpus; semantic questions remain for their own stages.
+Review found two additional parse disagreements: serde_json refused deep input
+and lone surrogate escapes that JSON.parse accepted. The lead resolved the
+unspecified input limits by requiring both checkers to refuse lone surrogate
+escapes and nesting beyond 64 containers. This change applies that contract in
+both checkers, adds refused examples and checks valid boundary cases. No schema
+definition changed. Semantic questions remain for their own stages.
 
 ## Remaining work
 

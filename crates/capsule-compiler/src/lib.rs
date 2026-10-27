@@ -127,6 +127,73 @@ fn stop(errors: Vec<Diagnostic>, documents: usize) -> Report {
         documents,
     }
 }
+// Apply the shared parse contract before serde_json's own syntax checks and recursion limit.
+fn parse_json(bytes: &[u8], path: &str) -> Result<Value, Diagnostic> {
+    let refuse =
+        |code: &'static str, message: &str| Diagnostic::new(Phase::Parse, code, "", path, message);
+    let hex = |at: usize| -> Option<u16> {
+        let digits = bytes.get(at..at + 4)?;
+        if !digits.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+    };
+    let (mut depth, mut string, mut i) = (0usize, false, 0usize);
+    while i < bytes.len() {
+        let c = bytes[i];
+        if string {
+            if c == b'"' {
+                string = false;
+            } else if c == b'\\' {
+                if bytes.get(i + 1) == Some(&b'u') {
+                    if let Some(unit) = hex(i + 2) {
+                        if (0xD800..=0xDBFF).contains(&unit) {
+                            let low = if bytes.get(i + 6..i + 8) == Some(b"\\u") {
+                                hex(i + 8)
+                            } else {
+                                None
+                            };
+                            if !low.is_some_and(|n| (0xDC00..=0xDFFF).contains(&n)) {
+                                return Err(refuse(
+                                    "P_JSON_SURROGATE",
+                                    "unpaired UTF-16 surrogate escape",
+                                ));
+                            }
+                            i += 6;
+                        } else if (0xDC00..=0xDFFF).contains(&unit) {
+                            return Err(refuse(
+                                "P_JSON_SURROGATE",
+                                "unpaired UTF-16 surrogate escape",
+                            ));
+                        }
+                        i += 4;
+                    }
+                }
+                i += 1;
+            }
+        } else if c == b'"' {
+            string = true;
+        } else if c == b'{' || c == b'[' {
+            depth += 1;
+            if depth > 64 {
+                return Err(refuse(
+                    "P_JSON_DEPTH",
+                    "JSON nesting exceeds 64 container levels",
+                ));
+            }
+        } else if c == b'}' || c == b']' {
+            depth = depth.saturating_sub(1);
+        }
+        i += 1;
+    }
+    serde_json::from_slice(bytes).map_err(|e| refuse("P_JSON", &e.to_string()))
+}
+fn read_json(path: &Path) -> Result<Value, Diagnostic> {
+    let label = path.display().to_string();
+    let bytes = fs::read(path)
+        .map_err(|e| Diagnostic::new(Phase::Parse, "P_JSON", "", &label, e.to_string()))?;
+    parse_json(&bytes, &label)
+}
 pub fn check(options: &Options) -> Report {
     let mut errors = vec![];
     let schemas = schema::Schemas::load(&options.root, &mut errors);
@@ -156,34 +223,16 @@ pub fn check(options: &Options) -> Report {
     paths.extend(options.inputs.iter().cloned());
     let mut documents = vec![];
     for p in paths {
-        match fs::read(&p)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string()))
-        {
+        match read_json(&p) {
             Ok(v) => documents.push((p.display().to_string(), v)),
-            Err(e) => errors.push(Diagnostic::new(
-                Phase::Parse,
-                "P_JSON",
-                "",
-                &p.display().to_string(),
-                e,
-            )),
+            Err(e) => errors.push(e),
         }
     }
     let count = documents.len();
-    let index = match fs::read(options.root.join("schemas/index.json"))
-        .map_err(|e| e.to_string())
-        .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()))
-    {
+    let index = match read_json(&options.root.join("schemas/index.json")) {
         Ok(v) => Some(v),
         Err(e) => {
-            errors.push(Diagnostic::new(
-                Phase::Parse,
-                "P_JSON",
-                "",
-                "schemas/index.json",
-                e,
-            ));
+            errors.push(e);
             None
         }
     };

@@ -11,8 +11,8 @@ import { spawnSync } from 'node:child_process'
 const [binary, schemaDirectory] = process.argv.slice(2)
 assert(binary && schemaDirectory, 'usage: differential.mjs CAPC SCHEMA_DIRECTORY')
 const root = resolve(schemaDirectory)
-const { BASE, VALID, structure, newWorld, load } = await import(pathToFileURL(join(root, 'validate.mjs')))
-const schemaCommit = '006b4ba7509456b7d9740d1523c3f89bb5be1c52'
+const { BASE, VALID, parseJson, structure, newWorld, load } = await import(pathToFileURL(join(root, 'validate.mjs')))
+const schemaCommit = '64602fcaea69ac65241e8beb4d1ba53b80893630'
 const schemas = readdirSync(join(root, 'schemas')).filter(f => f.endsWith('.json')).sort().map(f => join(root, 'schemas', f))
 const invalid = readdirSync(join(root, 'examples/invalid')).filter(f => f.endsWith('.json') && f !== 'expect.json').sort().map(f => join(root, 'examples/invalid', f))
 const digest = createHash('sha256')
@@ -24,8 +24,8 @@ const cache = new Map()
 function document(path) {
   if (cache.has(path)) return cache.get(path)
   let doc
-  try { doc = JSON.parse(readFileSync(path, 'utf8')) }
-  catch (error) { return { parse: [error.message], schema: [] } }
+  try { doc = parseJson(readFileSync(path, 'utf8')) }
+  catch (error) { return { parse: [`${error.code}: ${error.message}`], schema: [] } }
   let errors
   if (doc?.schema === 'capsuleer/schema-index@1') {
     errors = []
@@ -80,6 +80,43 @@ function compare(label, expected, actual) {
 const temporary = mkdtempSync(join(tmpdir(), 'capsule-compiler-phases-'))
 try {
   const files = [...BASE, ...VALID]
+  const nested = (levels, mixed = false) => {
+    let value = '0'
+    for (let i = 0; i < levels - 1; i++) value = mixed && i % 2 ? `{"item":${value}}` : `[${value}]`
+    return `{"schema":"capsuleer/setting-value@1","capsule":"rooms.main","setting":"layout.width","scope":"shared","value":${value},"revision":1,"changed_ms":0,"changed_by":"probe"}`
+  }
+  for (const [name, content, code] of [
+    ['depth-64', nested(64), null],
+    ['depth-65', nested(65), 'P_JSON_DEPTH'],
+    ['depth-mixed-64', nested(64, true), null],
+    ['depth-mixed-65', nested(65, true), 'P_JSON_DEPTH'],
+    ['review-depth-131', nested(131), 'P_JSON_DEPTH'],
+    ...[
+      ['paired-surrogate', '\\ud800\\udc00', null],
+      ['paired-surrogate-upper', '\\uDBFF\\uDFFF', null],
+      ['high-surrogate', '\\ud800', 'P_JSON_SURROGATE'],
+      ['low-surrogate', '\\udfff', 'P_JSON_SURROGATE'],
+      ['reversed-surrogates', '\\udc00\\ud800', 'P_JSON_SURROGATE'],
+      ['interrupted-pair', '\\ud800x\\udc00', 'P_JSON_SURROGATE'],
+      ['two-high-surrogates', '\\ud800\\ud800', 'P_JSON_SURROGATE'],
+      ['escaped-backslash', '\\\\ud800', null],
+      ['quoted-brackets', '\\"' + '['.repeat(70) + '\\"', null],
+      ['unicode-text', '𐀀', null],
+    ].map(([name, value, code]) => [name, `{"schema":"capsuleer/text@1","locale":"en-GB","entries":{"probe":"${value}"}}`, code]),
+    ['surrogate-key', nested(1).replace('"value":0', '"value":{"\\ud800":"value"}'), 'P_JSON_SURROGATE'],
+  ]) {
+    // These are valid JSON and schema shapes before applying the lead's additional parse contract.
+    assert.deepEqual(structure(JSON.parse(content), name), [])
+    if (code) assert.throws(() => parseJson(content), error => error.code === code)
+    else assert.deepEqual(parseJson(content), JSON.parse(content))
+    const path = join(temporary, `${name}.json`)
+    writeFileSync(path, content)
+    const result = native([path])
+    compare(name, reference([...files, path]), result)
+    if (code) assert.deepEqual(result.errors.map(e => e.code), [code])
+    else assert.equal(result.schema, true)
+  }
+  console.log('PASS shared parse limits, exact depth boundaries, mixed containers and surrogate escapes')
   for (const [name, content] of [
     ['closed-document-tags', '{"schema":"capsuleer/value-types@1"}'],
     ['malformed-json', '{'],

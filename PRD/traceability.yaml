@@ -9528,7 +9528,23 @@ files:
   - id: REQ-0023
     reviewed_revision: 2
     review_note: Added when ticket 123 merged with main (renderer contracts section of the README).
-  reviewed_sha256: 5a26ff7043f5d54b442b6b630c1fd7c6e49dc9d763d4d692a3c1632c2ee8c78a
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  reviewed_sha256: 90e690d58133eed5e3493f016c4027f6dff41198ff2c1e4c54ba6e667694c7cf
 - path: capsuleer-schemas/catalogue/core.json
   role: implementation
   mode: manifest
@@ -19563,7 +19579,32 @@ files:
     reviewed_revision: 1
     review_note: Added (ordering settings, 2026-10-27) as an origin or requirement of TST-0024; reviewed
       against revision 1.
-  reviewed_sha256: 9796eae5bdbdeda337bb9f783969cfd8983e6558f527ea2feabd39dd27b132d8
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract regressions for the compiler spike (ticket 114 round 2).
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract regressions for the compiler spike (ticket 114 round 2).
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract regressions for the compiler spike (ticket 114 round 2).
+  reviewed_sha256: c83ba4635520e265a303b3ce7472f853e727600eebb1670e22157e32b6c0ecad
 - path: capsuleer-schemas/examples/invalid/family-id-prefix.json
   role: support
   mode: manifest
@@ -30934,6 +30975,168 @@ files:
     review_note: Reviewed REQ-0007 revision 2 (plan audit, 2026-10-27) - it adds later scope or brings
       the record in line with this file; no change needed here.
   reviewed_sha256: 7031d22ede8c6cb2494ea2e29e30f044591aa2f0e2c9f1ca882c18cc5843b7e0
+- path: capsuleer-schemas/examples/invalid/parse-depth.json
+  role: test
+  mode: manifest
+  reason: JSON parse refusal fixture; JSON has no comments.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  reviewed_sha256: 794fccdf5105806812853bfe3ed04672a4b74240c132dd9f31c95c35c2781346
+- path: capsuleer-schemas/examples/invalid/parse-surrogate.json
+  role: test
+  mode: manifest
+  reason: JSON parse refusal fixture; JSON has no comments.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Reviewed the shared parse contract and its stable refusal code (ticket 114 round 2).
+  reviewed_sha256: 3fa10f878b9e2351c74b99ee63b9446f1fafdac58154e4275cb9981f12e71135
 - path: capsuleer-schemas/examples/invalid/personal-system-setting.json
   role: support
   mode: manifest
@@ -47113,7 +47316,23 @@ files:
   - id: TST-0035
     reviewed_revision: 3
     review_note: Reviewed for the generated capability matrix and checker agreement (ticket 84).
-  reviewed_sha256: c67ccf9abfe4f38e962b8fa98ae343573b4f569cdadd7c170d12c71186f9440f
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Reviewed the lead-approved shared parse depth and surrogate contract and differential
+      regressions (ticket 114 round 2).
+  reviewed_sha256: ff889cb1abffac645523f34b58e141faeaee5b21b592daa8ccd39e1cd675f779
 - path: changelog.yaml
   role: support
   mode: inline
@@ -47307,7 +47526,7 @@ files:
     reviewed_revision: 1
     review_note: Reviewed the stage-one evidence and documented remaining semantic phases without claiming
       full S3 acceptance.
-  reviewed_sha256: 30fd2a836de77552f20a5901d8405ab511caa296a273074c2afb11afe1445f36
+  reviewed_sha256: a75c72b4b03a4c777e5fb88da48fa5a68ddfaf6c21edee9ab416f9a98129ed83
 - path: crates/capsule-compiler/src/bin/capc.rs
   role: implementation
   mode: inline
@@ -47487,7 +47706,7 @@ files:
     reviewed_revision: 1
     review_note: Reviewed parse-first handling of the index and inputs, independent schema checks and
       fail-closed semantic boundary.
-  reviewed_sha256: 4b8491a687175bfe712004a6b221014ddac6b4bf389d0e4c7896fcaa5fa92664
+  reviewed_sha256: e213811c34382c4d0881fd76e74188ec1ac3b0ea19c5358a1f45bd6d15c5491f
 - path: crates/capsule-compiler/src/pattern.rs
   role: implementation
   mode: inline
@@ -47674,7 +47893,7 @@ files:
     reviewed_revision: 2
     review_note: Reviewed schema corpus parity, abstract-document rejection and numeric const, enum and
       uniqueness regressions.
-  reviewed_sha256: 4e749d3c18e85ae0e001c2b16fe4d4827f013338650e31a2dfb59155d22dc4d2
+  reviewed_sha256: d1f4a08c477268080f7832aabd7d0dba4f370c0086da590538bffd015499d856
 - path: crates/capsule-compiler/tests/differential.mjs
   role: test
   mode: inline
@@ -47780,7 +47999,7 @@ files:
     reviewed_revision: 2
     review_note: Reviewed all corpus parse/schema comparisons and supplemental cutoffs; later semantic
       verdicts are outside stage one.
-  reviewed_sha256: 08cc079cd03113c41d1389cab83e756a59a95e07b498c1543febb0af15fbb650
+  reviewed_sha256: f3c99e6a4ee60f2a517c6d3425bd0903c84479271f2ae70188bb8142704c53da
 - path: crates/capsule-compiler/tests/differential.rs
   role: test
   mode: inline
