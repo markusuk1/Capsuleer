@@ -43211,92 +43211,537 @@ files:
     review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
       reviewed against revision 1.
   reviewed_sha256: 969058e6ea7c46df7cde3a78e40e17ee7f5d87bdac1963be2a43f544c0687b46
-- path: crates/capsule-compiler/src/lib.rs
-  role: implementation
+- path: crates/capsule-compiler/README.md
+  role: support
   mode: inline
-  reason: Mapped from its trace comment (BRN-0025 REQ-0024 ARC-0009 IMP-0007).
+  reason: Documents the incomplete native spike and observed differential failure.
   references:
   - id: BRN-0025
     reviewed_revision: 1
-    review_note: Mapped when the file was added; reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: REQ-0024
     reviewed_revision: 3
-    review_note: Mapped when the file was added; reviewed against revision 3.
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
   - id: ARC-0009
     reviewed_revision: 3
-    review_note: Mapped when the file was added; reviewed against revision 3.
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
   - id: IMP-0007
     reviewed_revision: 4
-    review_note: Mapped when the file was added; reviewed against revision 4.
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
   - id: BRN-0007
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of BRN-0025;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0010
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0011
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0012
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0013
     reviewed_revision: 2
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 2.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0015
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0016
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0019
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0021
     reviewed_revision: 2
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 2.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0027
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0030
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of ARC-0009;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: BRN-0038
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 1.
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
   - id: REQ-0007
     reviewed_revision: 2
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 2.
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
   - id: REQ-0010
     reviewed_revision: 2
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 2.
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
   - id: REQ-0011
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 1.
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
   - id: REQ-0012
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 1.
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
   - id: REQ-0014
     reviewed_revision: 1
-    review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
-      reviewed against revision 1.
-  reviewed_sha256: 2fb9baf11d23e6dc4d4130e4ca3d95a6782512281f8ce30173beed0bc8d7bf75
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  reviewed_sha256: 10decc1635bf3442eabda9e9d287fb4dbf2af2f83303790569d92e3241feadd1
+- path: crates/capsule-compiler/src/bin/capc.rs
+  role: implementation
+  mode: inline
+  reason: Native check command and machine-readable phase diagnostics.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  reviewed_sha256: f9d530b5f20230bb06ec719ff7c18ed0e9420dc3198bed92116b234385464cb8
+- path: crates/capsule-compiler/src/lib.rs
+  role: implementation
+  mode: inline
+  reason: Native parse and schema phases; semantic checking explicitly remains unavailable.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  reviewed_sha256: 3b5e04fc5bb2fb69aff055caaa5fc061d5dbeadecccd2d8510d23f4139badc81
+- path: crates/capsule-compiler/src/pattern.rs
+  role: implementation
+  mode: inline
+  reason: Native regex subset for the schema patterns, with focused unit tests.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  reviewed_sha256: 87590255ed07508fde6024be808b986160fcdbce073c3d3f380e48e1e48f23b8
+- path: crates/capsule-compiler/src/schema.rs
+  role: implementation
+  mode: inline
+  reason: Native JSON Schema subset and structural corpus tests.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  reviewed_sha256: ad9a708649058754ab09e0e2b0b17278814b5d5222d5357776aa9126d97f27dc
+- path: crates/capsule-compiler/tests/differential.mjs
+  role: test
+  mode: inline
+  reason: Fail-fast corpus comparison of the JavaScript reference and native compiler.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  reviewed_sha256: 6fec51ca68559b69956063aa816dd2ac6bdc40d392d66837edbbac455b91a865
+- path: crates/capsule-compiler/tests/differential.rs
+  role: test
+  mode: inline
+  reason: Cargo entry point for the differential test; hides the Node child on Windows.
+  references:
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Only parse and schema phases run; later phases refuse explicitly as unimplemented.
+  - id: IMP-0007
+    reviewed_revision: 4
+    review_note: Partial S3 foundation only; semantic rules and zero-disagreement acceptance are not implemented.
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0010
+    reviewed_revision: 2
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Compiler contract retained; native structural checks do not establish semantic acceptance.
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Differential coverage is wired but fails at the first valid world; parity remains unproved.
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Retained compiler origin; this partial spike does not claim product acceptance.
+  reviewed_sha256: ff85957766403b2363fce04bf7b4a583991728bd88a92d9c3afb1e123b079ddb
 - path: decisions.yaml
   role: support
   mode: inline
