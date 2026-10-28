@@ -39,8 +39,9 @@ pub(crate) enum State {
     Window(Vec<i64>),
     /// When a running timer is next due.
     Timer(Option<i64>),
-    /// When the cycle started, and how many levels it has once a walk has found its last.
-    Cycle { start: i64, levels: Option<u64> },
+    /// When the cycle started, how many levels it has once a walk has found its last, and the last level walked (its
+    /// index and value), which the next evaluation walks on from.
+    Cycle { start: i64, levels: Option<u64>, walked: Option<(u64, Decimal)> },
 }
 
 fn refused(reason: impl Into<String>) -> Runtime {
@@ -193,6 +194,12 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
             let due_at = |base: i64, periods: u64| {
                 every.checked_mul(periods).and_then(|ms| i64::try_from(ms).ok()).and_then(|ms| base.checked_add(ms)).filter(|t| *t <= MAX_SAFE)
             };
+            // stop wins: a timer stopped in this evaluation doesn't fire, even at its due time, and start or reset beside
+            // it don't run it again.
+            if fired(ins, "stop") {
+                *state = Some(State::Timer(None));
+                return out("due", Runtime::unknown("the timer is stopped"));
+            }
             let mut next = match state.take() {
                 Some(State::Timer(next)) => next,
                 _ => None,
@@ -213,13 +220,10 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
                 }
                 _ => Runtime::unknown("the timer isn't due"),
             };
-            // start runs a stopped timer, reset starts a running one's count again, and stop ends it (stop wins).
+            // start runs a stopped timer, and reset starts a running one's count again.
             if fired(ins, "start") && next.is_none() || fired(ins, "reset") && next.is_some() {
                 next = due_at(now, 1);
                 overflowed |= next.is_none();
-            }
-            if fired(ins, "stop") {
-                next = None;
             }
             *state = Some(State::Timer(next));
             // A due time past the timestamp range stops the timer with a coded overflow.
@@ -227,14 +231,14 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
         }
         "cycle" => {
             let Some(now) = cx.at else { return out("out", Runtime::unknown("the run has no recorded clock time")) };
-            let (start, levels) = match state.take() {
-                Some(State::Cycle { start, levels }) => (start, levels),
-                _ => (now, None),
+            let (start, levels, walked) = match state.take() {
+                Some(State::Cycle { start, levels, walked }) => (start, levels, walked),
+                _ => (now, None, None),
             };
-            let r = cycle(node, now.checked_sub(start).map_or(0, |ms| ms.max(0)), levels);
-            let levels = r.as_ref().map_or(levels, |(_, n)| *n);
-            *state = Some(State::Cycle { start, levels });
-            return out("out", r.map_or_else(|e| e, |(v, _)| Runtime::Known(v)));
+            let r = cycle(node, now.checked_sub(start).map_or(0, |ms| ms.max(0)), levels, walked);
+            let (levels, walked) = r.as_ref().map_or((levels, walked), |(_, n, w)| (*n, Some(*w)));
+            *state = Some(State::Cycle { start, levels, walked });
+            return out("out", r.map_or_else(|e| e, |(v, ..)| Runtime::Known(v)));
         }
         _ => {}
     }
@@ -540,8 +544,11 @@ fn interval_math(f: &str, a: &Interval, b: &Interval) -> Result<Interval, Runtim
 /// The level a cycle shows `elapsed` ms after it started, with its level count once known. Levels run from initial,
 /// one step (add or mul by) every duration_ms, each rounded to quantum by rounding (a mul to nine places by rounding
 /// too), while they stay within min..max, change, and number at most max_levels. After the last level, reset starts
-/// again from the first; bounce walks back towards it without repeating either end. `levels` saves finding the end.
-fn cycle(node: &Node, elapsed: i64, levels: Option<u64>) -> Result<(Value, Option<u64>), Runtime> {
+/// again from the first; bounce walks back towards it without repeating either end. `levels` saves finding the end, and
+/// `walked` (the last level walked, by index) lets a later evaluation walk on from there rather than from the first, so
+/// each elapsed step is walked once; only a level before it (bounce walking back, or a clock set back) walks again
+/// from the first.
+fn cycle(node: &Node, elapsed: i64, levels: Option<u64>, walked: Option<(u64, Decimal)>) -> Result<(Value, Option<u64>, (u64, Decimal)), Runtime> {
     let op = node.op;
     let dec = |v: &Json, what: &str| Decimal::parse(v.as_str().unwrap_or("")).ok_or_else(|| refused(format!("cycle's {what} is not an exact decimal")));
     let (initial, min, max, by) = (dec(&op["initial"], "initial")?, dec(&op["min"], "min")?, dec(&op["max"], "max")?, dec(&op["step"]["by"], "step")?);
@@ -556,12 +563,13 @@ fn cycle(node: &Node, elapsed: i64, levels: Option<u64>) -> Result<(Value, Optio
     if !within(first) {
         return Err(refused("cycle's first level is outside min..max"));
     }
+    let (cap, kind) = (op["max_levels"].as_u64(), op["step"]["kind"].as_str());
     // The level after x, or None when x is the last.
     let next = |x: Decimal, i: u64| -> Result<Option<Decimal>, Runtime> {
-        if op["max_levels"].as_u64().is_some_and(|cap| i + 1 >= cap) {
+        if cap.is_some_and(|cap| i + 1 >= cap) {
             return Ok(None);
         }
-        let y = match op["step"]["kind"].as_str() {
+        let y = match kind {
             Some("add") => x.add(by),
             Some("mul") => x.mul(by, mode),
             _ => return Err(refused("cycle's step is neither add nor mul")),
@@ -569,16 +577,17 @@ fn cycle(node: &Node, elapsed: i64, levels: Option<u64>) -> Result<(Value, Optio
         let y = round(y.ok_or_else(overflow)?)?;
         Ok((within(y) && y != x).then_some(y))
     };
-    // Walks from the first level to index `to`, or to the last level if that comes first, giving the count then.
-    let walk = |to: u64| -> Result<(Decimal, Option<u64>), Runtime> {
-        let (mut level, mut i) = (first, 0);
+    // Walks to index `to` from `from` (index, level) when that isn't past it, else from the first level, stopping at the
+    // last level if that comes first; gives the index and level reached, and whether it is the last.
+    let walk = |from: (u64, Decimal), to: u64| -> Result<(u64, Decimal, bool), Runtime> {
+        let (mut i, mut level) = if from.0 <= to { from } else { (0, first) };
         while i < to {
             match next(level, i)? {
                 Some(y) => (level, i) = (y, i + 1),
-                None => return Ok((level, Some(i + 1))),
+                None => return Ok((i, level, true)),
             }
         }
-        Ok((level, None))
+        Ok((i, level, false))
     };
     let every = op["duration_ms"].as_u64().filter(|d| *d >= 1).ok_or_else(|| refused("cycle's duration_ms is not a whole number of ms above zero"))?;
     let step = elapsed as u64 / every;
@@ -591,16 +600,21 @@ fn cycle(node: &Node, elapsed: i64, levels: Option<u64>) -> Result<(Value, Optio
         }
         _ => step % n,
     };
+    let level = |value: Decimal| Value::Decimal { value, unit: param(node, "unit").into() };
+    let mut from = walked.unwrap_or((0, first));
     let n = match levels {
         Some(n) => n,
-        None => match walk(step)? {
+        None => match walk(from, step)? {
             // The walk reached this step before any end, so this is the level whichever way the cycle ends.
-            (level, None) => return Ok((Value::Decimal { value: level, unit: param(node, "unit").into() }, None)),
-            (_, Some(n)) => n,
+            (i, y, false) => return Ok((level(y), None, (i, y))),
+            (i, y, true) => {
+                from = (i, y);
+                i + 1
+            }
         },
     };
-    let (level, _) = walk(index(n))?;
-    Ok((Value::Decimal { value: level, unit: param(node, "unit").into() }, Some(n)))
+    let (i, y, _) = walk(from, index(n))?;
+    Ok((level(y), Some(n), (i, y)))
 }
 
 /// A value in another unit of its dimension, by the units' exact scales, rounded half to even at nine places.

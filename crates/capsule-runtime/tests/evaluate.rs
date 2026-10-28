@@ -387,6 +387,82 @@ fn stateful_ops_keep_state_between_evaluations() {
 }
 
 #[test]
+fn stateful_wires_read_the_previous_evaluation_whatever_the_ids() {
+    // An input wired into a peak: the compiler leaves that wire out of the order and breaks the tie by capsule id, so
+    // the ids decide which runs first. The peak reads its source from the previous evaluation either way.
+    let run = |source: &str, peak: &str| {
+        let mut order = [source, peak];
+        order.sort();
+        let image = Build::new()
+            .rule(source, json!({"name": "input", "value_type": dec()}), &[output("out", dec())])
+            .rule(peak, json!({"name": "peak"}), &[input("value", dec()), input("reset", signal()), output("out", dec())])
+            .program("t.p", &[], &order, &[(source, "out", peak, "value")], None)
+            .image();
+        let mut session = Session::new(image, "en-GB");
+        // State and value only: an unknown's reason names the source's id.
+        ["10", "20", "5"].map(|v| session.evaluate("t.p", &Inputs::new().json(source, "out", json!(v))).unwrap().value(peak, "out").unwrap().to_json()).map(|mut r| {
+            r.as_object_mut().unwrap().remove("reason");
+            r
+        })
+    };
+    let (source_first, peak_first) = (run("t.a", "t.b"), run("t.b", "t.a"));
+    assert_eq!(source_first, peak_first);
+    assert_eq!(source_first[0]["state"], "unknown", "{source_first:?}");
+    assert_eq!(source_first[1..], [known(json!("10")), known(json!("20"))]);
+}
+
+#[test]
+fn unique_lists_compare_items_as_written() {
+    // value-types: a list's unique uses plain canonical form, as the compiler checks it, so "1" and "1.0" (and "0" and
+    // "-0") are distinct items, on the JSON and prebuilt-value paths and through a port; a repeat is still refused.
+    let vt = json!({"kind": "list", "item": dec(), "max_items": 8, "unique": true});
+    let ports = [input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt.clone())];
+    let pick = |given: &dyn Fn(Inputs) -> Inputs| rule_with(json!({"name": "select"}), &ports, |i| given(i.json("t.r", "when", json!(true))))["out"].clone();
+    let built = |items: &[&str]| Value::List(items.iter().map(|x| Value::Decimal { value: Decimal::parse(x).unwrap(), unit: "percent".into() }).collect());
+    for distinct in [json!(["1", "1.0"]), json!(["0", "-0"]), json!(["2.50", "2.5"])] {
+        assert_eq!(Value::parse(&vt, &distinct).map(|v| v.to_json()), Ok(distinct.clone()));
+        assert_eq!(pick(&|i| i.json("t.r", "then", distinct.clone())), known(distinct.clone()));
+        let items: Vec<&str> = distinct.as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+        assert!(built(&items).check(&vt).is_ok(), "{distinct}");
+        assert_eq!(pick(&|i| i.value("t.r", "then", Runtime::Known(built(&items)))), known(distinct.clone()));
+    }
+    assert!(Value::parse(&vt, &json!(["1.0", "1.0"])).is_err());
+    assert_eq!(code(&pick(&|i| i.json("t.r", "then", json!(["1", "1"])))), "parse_failed");
+    assert_eq!(built(&["1", "1"]).check(&vt).unwrap_err().code, "refused");
+    assert_eq!(code(&pick(&|i| i.value("t.r", "then", Runtime::Known(built(&["1.0", "1.0"]))))), "refused");
+    // Equality and order stay by value.
+    assert_eq!(Decimal::parse("1.0"), Decimal::parse("1"));
+    assert_eq!(rule(json!({"name": "compare", "cmp": "eq"}), &[input("a", dec()), input("b", dec()), output("out", boolean())], &[("a", json!("1.0")), ("b", json!("1"))])["out"], known(json!(true)));
+}
+
+#[test]
+fn descriptor_bounds_past_the_safe_range_still_bound() {
+    // A min of 2^53 admits no value this runtime holds, rather than being dropped; a max past it admits every one.
+    let big = 9_007_199_254_740_992u64;
+    let int = |extra: Json| {
+        let mut vt = json!({"kind": "int", "unit": "count"});
+        for (k, v) in extra.as_object().unwrap() {
+            vt[k] = v.clone();
+        }
+        vt
+    };
+    let one = |vt: &Json, v: i64| (Value::parse(vt, &json!(v)).is_ok(), Value::Int { value: v, unit: Some("count".into()) }.check(vt).map_err(|f| f.code));
+    assert_eq!(one(&int(json!({"min": big})), 0), (false, Err("refused")));
+    assert_eq!(one(&int(json!({"max": -(big as i64)})), 0), (false, Err("refused")));
+    assert_eq!(one(&int(json!({"min": -(big as i64), "max": big})), 9_007_199_254_740_991), (true, Ok(())));
+    assert_eq!(one(&int(json!({"min": 1.5})), 3).1, Err("refused"), "a bound that isn't whole is refused, not ignored");
+    let duration = json!({"kind": "duration", "min_ms": big, "max_ms": big});
+    assert!(Value::parse(&duration, &json!(0)).is_err());
+    assert_eq!(Value::Duration(0).check(&duration).unwrap_err().code, "refused");
+    let long = json!({"kind": "list", "item": boolean(), "min_items": big, "max_items": big});
+    assert_eq!(Value::List(vec![]).check(&long).unwrap_err().code, "refused");
+    // A port can't declare such a bound: the app-image schema refuses the image at load.
+    let vt = int(json!({"min": big}));
+    let image = Build::new().rule("t.r", json!({"name": "select"}), &[input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt)]);
+    assert_eq!(load(&image.0).err().map(|r| r.code), Some("R_SHAPE"));
+}
+
+#[test]
 fn records_optionals_and_unions() {
     let date = json!({"kind": "date"});
     let record = json!({"kind": "object", "fields": {"reading": dec(), "note": date}, "required": ["reading"]});
@@ -493,8 +569,9 @@ fn format_and_sort() {
     assert_eq!(code(&format("t.missing", json!({"reading": "70"}))), "refused");
     let items = list_of(dec());
     let sort = |order: &str| rule(json!({"name": "sort", "value_type": items, "order": order}), &[input("items", items.clone()), output("out", items.clone())], &[("items", json!(["3", "1", "2", "1.0"]))])["out"].clone();
-    assert_eq!(sort("asc"), known(json!(["1", "1", "2", "3"])));
-    assert_eq!(sort("desc"), known(json!(["3", "2", "1", "1"])));
+    // Equal items keep their given order and spelling.
+    assert_eq!(sort("asc"), known(json!(["1", "1.0", "2", "3"])));
+    assert_eq!(sort("desc"), known(json!(["3", "2", "1", "1.0"])));
 }
 
 /// Component programs for the list ops and use: double, sum, big (above ten) and size (high or low).
@@ -699,6 +776,15 @@ fn timers_fire_on_the_recorded_clock() {
     let states: Vec<_> = repeating.iter().map(|r| if r == &due { "due" } else { r["state"].as_str().unwrap() }).collect();
     // Due at 10; a late evaluation at 25 fires once and is next due at 30; reset at 27 moves that to 37; stop ends it.
     assert_eq!(states, ["unknown", "unknown", "due", "due", "unknown", "unknown", "due", "unknown", "unknown"]);
+    // stop wins: stopped at its due time, a timer doesn't fire, and start beside stop leaves it stopped.
+    let both = fire("start").value("t.r", "stop", Runtime::Known(Value::Signal));
+    let stopped = over_time(
+        json!({"name": "timer", "duration_ms": 10, "repeat": true}),
+        &ports,
+        &[(Some(0), fire("start")), (Some(10), fire("stop")), (Some(20), Inputs::new()), (Some(30), both), (Some(40), Inputs::new()), (Some(50), Inputs::new())],
+        "due",
+    );
+    assert!(stopped.iter().all(|r| r["state"] == "unknown"), "{stopped:?}");
     let once = over_time(json!({"name": "timer", "duration_ms": 10, "repeat": false}), &ports, &[(Some(0), fire("start")), (Some(10), Inputs::new()), (Some(20), Inputs::new())], "due");
     assert_eq!((once[1].clone(), once[2]["state"].clone()), (due, json!("unknown")));
     let unclocked = over_time(json!({"name": "timer", "duration_ms": 10, "repeat": true}), &ports, &[(None, fire("start"))], "due");
@@ -734,6 +820,24 @@ fn cycles_step_their_levels_on_the_recorded_clock() {
     let outside = cycle(json!({"initial": "5"}), &[Some(0)]);
     assert_eq!(code(&outside[0]), "refused");
     assert_eq!(cycle(json!({}), &[None])[0]["state"], "unknown", "no clock is read without the run's recorded time");
+}
+
+#[test]
+fn a_cycle_walks_each_elapsed_step_once() {
+    // No max_levels and an end far away: each evaluation walks on from the last, so 100 evaluations 5,000 steps apart
+    // walk 500,000 steps in all, not the 25 million that walking again from the first level each time would.
+    let op = json!({"name": "cycle", "unit": "percent", "initial": "0", "step": {"kind": "add", "by": "1"}, "min": "0", "max": "1000000000", "end": "reset", "duration_ms": 1, "rounding": "half_even"});
+    let times: Vec<_> = (0..100).map(|k| (Some(k * 5_000), Inputs::new())).collect();
+    let started = std::time::Instant::now();
+    let levels = over_time(op, &[output("out", json!({"kind": "decimal", "unit": "percent"}))], &times, "out");
+    let took = started.elapsed();
+    assert_eq!(levels, (0..100).map(|k| known(json!((k * 5_000).to_string()))).collect::<Vec<_>>());
+    assert!(took < std::time::Duration::from_secs(10), "100 evaluations took {took:?}");
+    // Bounce walking back, and a clock set back, walk again from the first level and still give the right level.
+    let bounce = json!({"name": "cycle", "unit": "percent", "initial": "0", "step": {"kind": "add", "by": "1"}, "min": "0", "max": "3", "end": "bounce", "duration_ms": 10, "rounding": "half_even"});
+    let back = [0, 30, 40, 50, 20, 0].map(|t| (Some(t), Inputs::new()));
+    let levels = over_time(bounce, &[output("out", json!({"kind": "decimal", "unit": "percent"}))], &back, "out");
+    assert_eq!(levels, ["0", "3", "2", "1", "2", "0"].map(|x| known(json!(x))));
 }
 
 #[test]

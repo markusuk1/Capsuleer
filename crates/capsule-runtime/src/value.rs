@@ -74,9 +74,37 @@ fn mul_div(a: u128, b: u128, d: u128) -> Option<(u128, u128)> {
     Some((q, r))
 }
 
-/// An exact decimal: the value times 10^9.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Decimal(i128);
+/// An exact decimal: the value times 10^9, and how a parsed one was written (its decimal places and a minus on zero),
+/// so it writes back as it was read: lists compare items in that plain written form, as the compiler does, so
+/// ["1", "1.0"] is unique. Equality and order are by value; a computed decimal writes in its shortest form.
+#[derive(Clone, Copy, Debug)]
+pub struct Decimal(i128, Written);
+#[derive(Clone, Copy, Debug, Default)]
+struct Written {
+    places: u8,
+    minus: bool,
+}
+impl PartialEq for Decimal {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+impl Eq for Decimal {}
+impl PartialOrd for Decimal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Decimal {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+impl std::hash::Hash for Decimal {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
 impl Decimal {
     pub fn parse(text: &str) -> Option<Self> {
         let (negative, body) = match text.strip_prefix('-') {
@@ -93,14 +121,15 @@ impl Decimal {
             return None;
         }
         let raw = whole.parse::<i128>().ok()?.checked_mul(SCALE as i128)?.checked_add(format!("{fraction:0<9}").parse::<i128>().ok()?)?;
-        Some(Self(if negative { -raw } else { raw }))
+        // At most nine places, checked above.
+        Some(Self(if negative { -raw } else { raw }, Written { places: fraction.len() as u8, minus: negative && raw == 0 }))
     }
     pub fn from_int(n: i64) -> Self {
         // |i64| * 10^9 is below 10^28, far inside i128.
-        Self(i128::from(n) * SCALE as i128)
+        Self(i128::from(n) * SCALE as i128, Written::default())
     }
     fn checked(raw: i128) -> Option<Self> {
-        (raw.unsigned_abs() < LIMIT).then_some(Self(raw))
+        (raw.unsigned_abs() < LIMIT).then_some(Self(raw, Written::default()))
     }
     fn signed(magnitude: u128, negative: bool) -> Option<Self> {
         let raw = i128::try_from(magnitude).ok()?;
@@ -149,9 +178,10 @@ impl Decimal {
 impl std::fmt::Display for Decimal {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let m = self.0.unsigned_abs();
-        let sign = if self.0 < 0 { "-" } else { "" };
+        let sign = if self.0 < 0 || self.1.minus { "-" } else { "" };
         let fraction = format!("{:09}", m % SCALE);
-        let fraction = fraction.trim_end_matches('0');
+        let shortest = fraction.trim_end_matches('0').len();
+        let fraction = &fraction[..shortest.max(usize::from(self.1.places))];
         if fraction.is_empty() {
             write!(f, "{sign}{}", m / SCALE)
         } else {
@@ -308,6 +338,13 @@ fn owned(schema: &str, def: &str, v: &Json) -> Result<(), String> {
         None => Ok(()),
     }
 }
+/// Whether a list's items are distinct in their plain written form, by the compiler's own uniqueItems check: the
+/// equality the compiler uses for a list's unique, so every field and each decimal's spelling counts.
+fn distinct(items: &[Value]) -> Result<bool, Fault> {
+    let schemas = crate::digest::schemas().map_err(Fault::malformed)?;
+    let schema = json!({"uniqueItems": true});
+    Ok(schemas.check(&schema, &Json::Array(items.iter().map(Value::to_json).collect()), "$", &schema, "").is_empty())
+}
 /// A run-time value checked against value-types' Runtime definition, through the shared checker.
 pub(crate) fn runtime_shape(r: &Runtime) -> Result<(), String> {
     owned(VALUE_TYPES, "Runtime", &r.to_json())
@@ -330,6 +367,16 @@ fn kind(vt: &Json) -> &str {
 fn integer(v: &Json) -> Option<i64> {
     // A range comparison, not abs(): i64::MIN has no absolute value in i64.
     v.as_i64().or_else(|| v.as_f64().filter(|n| n.fract() == 0.0 && n.abs() <= MAX_SAFE as f64).map(|n| n as i64)).filter(|n| (-MAX_SAFE..=MAX_SAFE).contains(n))
+}
+/// A descriptor's integer bound at its real size: one past the safe range still bounds (a min of 2^53 admits no value
+/// this runtime holds). A bound that isn't a whole number is refused rather than ignored.
+fn bound(vt: &Json, key: &str) -> Result<Option<i128>, Fault> {
+    match &vt[key] {
+        Json::Null => Ok(None),
+        // Exact for every JSON integer serde_json reads as one; a larger one is read as a float, which as i128 is its
+        // whole value, saturating far past any length or value here.
+        v => v.as_i64().map(i128::from).or_else(|| v.as_u64().map(i128::from)).or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i128)).map(Some).ok_or_else(|| format!("the descriptor's {key} {v} is not a whole number").into()),
+    }
 }
 /// ZoneType describes the zone's shape only in prose (no schema definition owns it), so it stays here, matching the
 /// compiler's types phase.
@@ -417,7 +464,7 @@ impl Value {
     /// when a value doesn't match its declared kind, unit or bounds.
     pub fn check(&self, vt: &Json) -> Result<(), Fault> {
         let k = kind(vt);
-        let int_bound = |key: &str| integer(&vt[key]);
+        let int_bound = |key: &str| bound(vt, key);
         let dec_bound = |key: &str| vt[key].as_str().and_then(Decimal::parse);
         match (k, self) {
             ("bool", Self::Bool(_)) | ("signal", Self::Signal) => Ok(()),
@@ -426,7 +473,8 @@ impl Value {
                     return Err(format!("unit {} where {} is declared", unit.as_deref().unwrap_or("none"), vt["unit"].as_str().unwrap_or("none")).into());
                 }
                 let special = vt["special"].as_array().is_some_and(|s| s.iter().any(|x| integer(&x["value"]) == Some(*value)));
-                if !special && (int_bound("min").is_some_and(|m| *value < m) || int_bound("max").is_some_and(|m| *value > m)) {
+                let (lo, hi) = (int_bound("min")?, int_bound("max")?);
+                if !special && (lo.is_some_and(|m| i128::from(*value) < m) || hi.is_some_and(|m| i128::from(*value) > m)) {
                     return Err(format!("{value} is outside the declared bounds").into());
                 }
                 Ok(())
@@ -441,7 +489,8 @@ impl Value {
                 Ok(())
             }
             ("duration", Self::Duration(ms)) => {
-                if *ms < int_bound("min_ms").unwrap_or(i64::MIN) || *ms > int_bound("max_ms").unwrap_or(i64::MAX) {
+                let (lo, hi) = (int_bound("min_ms")?, int_bound("max_ms")?);
+                if lo.is_some_and(|m| i128::from(*ms) < m) || hi.is_some_and(|m| i128::from(*ms) > m) {
                     return Err(format!("{ms} ms is outside the declared bounds").into());
                 }
                 Ok(())
@@ -469,7 +518,7 @@ impl Value {
                 }
             }
             ("text", Self::Text(t)) => {
-                if int_bound("max_bytes").is_some_and(|m| t.len() as i64 > m) {
+                if int_bound("max_bytes")?.is_some_and(|m| t.len() as i128 > m) {
                     return Err("text exceeds its byte limit".into());
                 }
                 match vt["format"].as_str() {
@@ -505,8 +554,8 @@ impl Value {
                 if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !vt["units"].as_array().is_some_and(|u| u.iter().any(|x| x == unit)) {
                     return Err(format!("{l} is not an allowed length").into());
                 }
-                let px = digits.parse::<i64>().unwrap_or(i64::MAX);
-                if unit == "px" && (int_bound("min_px").is_some_and(|m| px < m) || int_bound("max_px").is_some_and(|m| px > m)) {
+                let px = digits.parse::<i128>().unwrap_or(i128::MAX);
+                if unit == "px" && (int_bound("min_px")?.is_some_and(|m| px < m) || int_bound("max_px")?.is_some_and(|m| px > m)) {
                     return Err(format!("{l} is outside the declared bounds").into());
                 }
                 Ok(())
@@ -514,16 +563,16 @@ impl Value {
             // RefType: a DottedId, or a Token for tokens and parts.
             ("ref", Self::Ref(r)) => owned_text(if matches!(vt["to"].as_str(), Some("token" | "part")) { "Token" } else { "DottedId" }, "reference", r),
             ("list", Self::List(items)) => {
-                if int_bound("max_items").is_some_and(|m| items.len() as i64 > m) || (items.len() as i64) < int_bound("min_items").unwrap_or(0) {
+                if int_bound("max_items")?.is_some_and(|m| items.len() as i128 > m) || (items.len() as i128) < int_bound("min_items")?.unwrap_or(0) {
                     return Err(format!("{} items is outside the list's bounds", items.len()).into());
                 }
-                if vt["unique"] == true && items.iter().enumerate().any(|(i, x)| items[..i].contains(x)) {
+                if vt["unique"] == true && !distinct(items)? {
                     return Err("the list's items repeat".into());
                 }
                 items.iter().try_for_each(|x| x.check(&vt["item"]))
             }
             ("map", Self::Map(entries)) => {
-                if int_bound("max_entries").is_some_and(|m| entries.len() as i64 > m) {
+                if int_bound("max_entries")?.is_some_and(|m| entries.len() as i128 > m) {
                     return Err("too many map entries".to_string().into());
                 }
                 // MapType's keys are Tokens.

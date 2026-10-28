@@ -66,6 +66,8 @@ struct Capsule {
     ports: Vec<Port>,
     /// Port name to (source kind, ref).
     bindings: BTreeMap<String, (String, String)>,
+    /// Its op is stateful in the core catalogue: its wired inputs are read from the previous evaluation.
+    stateful: bool,
 }
 type PortKey = (String, String);
 struct Wire {
@@ -132,6 +134,7 @@ impl Image {
             units.insert(s(&u["id"]).to_string(), (s(&u["dimension"]).to_string(), scale));
         }
         let op_names: Vec<&str> = list(&core["ops"]).iter().map(|o| s(&o["name"])).collect();
+        let stateful_ops: Vec<&str> = list(&core["ops"]).iter().filter(|o| o["stateful"] == true).map(|o| s(&o["name"])).collect();
         let mut capsules = BTreeMap::new();
         for (id, c) in entries(&json["capsules"]) {
             let d = &c["declaration"];
@@ -148,7 +151,8 @@ impl Image {
                 .map(|p| Port { name: s(&p["name"]).into(), input: p["direction"] == "in", value_type: p["value_type"].clone(), required: p["required"] == true, many: p["many"] == true })
                 .collect();
             let bindings = list(&d["bindings"]).iter().map(|b| (s(&b["port"]).to_string(), (s(&b["source"]["kind"]).to_string(), s(&b["source"]["ref"]).to_string()))).collect();
-            capsules.insert(id.clone(), Capsule { revision: d["revision"].as_i64().unwrap_or(0), op, ports, bindings });
+            let stateful = stateful_ops.contains(&s(&op["name"]));
+            capsules.insert(id.clone(), Capsule { revision: d["revision"].as_i64().unwrap_or(0), op, ports, bindings, stateful });
         }
         let mut programs = BTreeMap::new();
         for (id, p) in entries(&json["programs"]) {
@@ -436,13 +440,16 @@ impl<'a> Session<'a> {
         let image = self.image;
         let p = &image.programs[program];
         let mut run = Run::default();
-        let read = |run: &Run, previous: &BTreeMap<String, Runtime>, from: &PortKey| -> Runtime {
+        // A stateful destination reads every wired source from the previous evaluation, whether or not the source has
+        // run yet in this one: the compiler drops those wires from the order and breaks ties by capsule id, so reading
+        // this evaluation's value when there is one would make results depend on ids. Its state then changes only with
+        // that snapshot, and the snapshot is replaced after the whole run. Any other node's sources ran before it.
+        let read = |run: &Run, previous: &BTreeMap<String, Runtime>, from: &PortKey, delayed: bool| -> Runtime {
             if from.0 == program {
                 interface.get(&from.1).cloned().unwrap_or_else(|| Runtime::unknown(format!("interface input {} not given", from.1)))
-            } else if let Some(v) = run.ports.get(from) {
+            } else if let Some(v) = run.ports.get(from).filter(|_| !delayed) {
                 v.clone()
             } else {
-                // A stateful destination reads its source's value from the previous evaluation.
                 previous.get(&format!("{path}{}#{}", from.0, from.1)).cloned().unwrap_or_else(|| Runtime::unknown(format!("{}.{} has no earlier value", from.0, from.1)))
             }
         };
@@ -453,7 +460,7 @@ impl<'a> Session<'a> {
                 let mut values = vec![];
                 for w in p.wires.iter().filter(|w| w.to.0 == *id && w.to.1 == port.name) {
                     stats.wires += 1;
-                    values.push(read(&run, &self.previous, &w.from));
+                    values.push(read(&run, &self.previous, &w.from, c.stateful));
                 }
                 if values.is_empty() || port.many {
                     values.extend(self.bound(c, id, port, inputs));
@@ -506,7 +513,7 @@ impl<'a> Session<'a> {
             stats.wires += 1;
             let r = match &run.failure {
                 Some((code, reason)) => Runtime::error(code, reason.clone()),
-                None => read(&run, &self.previous, &w.from),
+                None => read(&run, &self.previous, &w.from, false),
             };
             run.outputs.insert(w.to.1.clone(), r);
         }
