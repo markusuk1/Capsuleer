@@ -950,3 +950,57 @@ fn the_embedded_schema_loader_matches_the_directory_loader() {
     capsule_compiler::Schemas::from_documents(&[("broken.schema.json", "{"), ("anonymous.schema.json", "{}")], &mut errors);
     assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["P_JSON", "S_ID"]);
 }
+
+#[test]
+fn schema_owned_shapes_go_through_the_shared_checker() {
+    // Each value whose shape a schema definition owns - design's Colour, value-types' Token, DottedId and Decimal - is
+    // checked against it on the JSON path, as a built value and through a port: malformed is parse_failed.
+    let long = "a".repeat(65);
+    let dotted_long = format!("a.{}", "b".repeat(127));
+    let colour = json!({"kind": "colour"});
+    let token = json!({"kind": "text", "max_bytes": 512, "format": "token"});
+    let key = json!({"kind": "text", "max_bytes": 512, "format": "text_key"});
+    let ref_capsule = json!({"kind": "ref", "to": "capsule"});
+    let ref_part = json!({"kind": "ref", "to": "part"});
+    let built = |vt: &Json, v: &Json| match vt["kind"].as_str().unwrap() {
+        "colour" => Value::Colour(v.clone()),
+        "text" => Value::Text(v.as_str().unwrap().into()),
+        _ => Value::Ref(v.as_str().unwrap().into()),
+    };
+    let cases: Vec<(Json, Json, Json)> = vec![
+        // The reviewer's colour cases: an empty token name, one that isn't a Token, and one past 64 characters.
+        (colour.clone(), json!({"token": "accent"}), json!({"token": ""})),
+        (colour.clone(), json!({"token": "accent"}), json!({"token": "Not a token"})),
+        (colour.clone(), json!({"token": "a".repeat(64)}), json!({"token": long})),
+        (colour.clone(), json!("#a0b1c2ff"), json!("#A0B1C2")),
+        (token.clone(), json!("ready"), json!("Ready")),
+        (token.clone(), json!("a".repeat(64)), json!(long)),
+        (key.clone(), json!("app.title"), json!("app..title")),
+        (key.clone(), json!(format!("a.{}", "b".repeat(126))), json!(dotted_long)),
+        (ref_capsule.clone(), json!("rooms.main"), json!("Rooms.main")),
+        (ref_part.clone(), json!("frame"), json!("frame.head")),
+    ];
+    for (vt, good, bad) in cases {
+        assert!(Value::parse(&vt, &good).is_ok(), "{vt} {good}");
+        assert!(Value::parse(&vt, &bad).is_err(), "{vt} {bad}");
+        assert!(built(&vt, &good).check(&vt).is_ok(), "{vt} {good}");
+        assert_eq!(built(&vt, &bad).check(&vt).unwrap_err().code, "parse_failed", "{vt} {bad}");
+        let ports = [input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt.clone())];
+        let pick = |given: &dyn Fn(Inputs) -> Inputs| rule_with(json!({"name": "select"}), &ports, |i| given(i.json("t.r", "when", json!(true))))["out"].clone();
+        assert_eq!(pick(&|i| i.json("t.r", "then", good.clone())), known(good.clone()), "{vt}");
+        assert_eq!(code(&pick(&|i| i.json("t.r", "then", bad.clone()))), "parse_failed", "{vt} {bad}");
+        assert_eq!(code(&pick(&|i| i.value("t.r", "then", Runtime::Known(built(&vt, &bad))))), "parse_failed", "{vt} {bad}");
+    }
+    // A map's keys are Tokens.
+    let map = json!({"kind": "map", "value": boolean(), "max_entries": 4});
+    let keyed = |k: &str| Value::Map(BTreeMap::from([(k.to_string(), Value::Bool(true))]));
+    assert!(Value::parse(&map, &json!({ long.clone(): true })).is_err());
+    assert_eq!(keyed(&long).check(&map).unwrap_err().code, "parse_failed");
+    assert!(keyed("ok").check(&map).is_ok());
+    // A decimal's spelling is value-types' Decimal (a built decimal is already a number, so only JSON carries one).
+    for (spelling, ok) in [("1.5", true), ("-0.000000001", true), ("01.5", false), ("1.", false), ("+1", false), ("1e3", false)] {
+        assert_eq!(Value::parse(&dec(), &json!(spelling)).is_ok(), ok, "{spelling}");
+    }
+    let ports = [input("a", dec()), input("b", dec()), output("out", dec())];
+    assert_eq!(code(&rule(json!({"name": "math", "fn": "add"}), &ports, &[("a", json!("01.5")), ("b", json!("1"))])["out"]), "parse_failed");
+}

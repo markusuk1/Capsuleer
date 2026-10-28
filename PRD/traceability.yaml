@@ -62630,7 +62630,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - run-time values of every REQ-0039 type, exact decimals, unknown and error.
-  reviewed_sha256: f02adee4bcf79307c8ef2bc82d8e5f96791d3d593ca59c27a77901f8af835f08
+  reviewed_sha256: c3f7ccb6e9ebea22125c4048c525a9bfc210f4e041073cc6667db88d17ca1468
 - path: crates/capsule-runtime/tests/corpus.rs
   role: test
   mode: inline
@@ -62914,7 +62914,7 @@ files:
     reviewed_revision: 4
     review_note: Ticket 379 - TST-0024's run-time part, each op's results on fixed inputs and refused
       mismatches.
-  reviewed_sha256: f660b6b34bb7948676435d418c43874eecec78a9b652dcba10738bcc82115f52
+  reviewed_sha256: bcae7f35887374b4a9bc84fcfcb9170353062af9745b0145e03f2dc2e7b7ac90
 - path: crates/capsule-types/Cargo.toml
   role: implementation
   mode: inline

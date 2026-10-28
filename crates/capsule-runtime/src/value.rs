@@ -295,12 +295,22 @@ fn structured(kind: &str, v: &Json) -> Result<(), String> {
         "menu" => ("menu", "Menu"),
         _ => ("keymap", "Keymap"),
     };
+    owned(&format!("urn:capsuleer:{schema}:1"), def, v).map_err(|e| format!("not a {kind}: {e}"))
+}
+const VALUE_TYPES: &str = "urn:capsuleer:value-types:1";
+/// Checks a value against a definition one of the shipped schemas owns (its $id and $defs name), with the compiler's
+/// own schema checker: every constraint the definition states - patterns, lengths, enums, ranges - and no copy here.
+fn owned(schema: &str, def: &str, v: &Json) -> Result<(), String> {
     let schemas = crate::digest::schemas()?;
-    let doc = schemas.docs.get(&format!("urn:capsuleer:{schema}:1")).ok_or_else(|| format!("this runtime ships no {schema} schema"))?;
+    let doc = schemas.docs.get(schema).ok_or_else(|| format!("this runtime ships no schema {schema}"))?;
     match schemas.check(&doc["$defs"][def], v, "$", doc, "").first() {
-        Some(e) => Err(format!("not a {kind}: {} {}", e.path, e.message)),
+        Some(e) => Err(format!("{} {}", e.path, e.message)),
         None => Ok(()),
     }
+}
+/// A string checked against a value-types definition (Token, DottedId or Decimal), as a malformed-value fault.
+fn owned_text(def: &str, what: &str, text: &str) -> Result<(), Fault> {
+    owned(VALUE_TYPES, def, &Json::String(text.into())).map_err(|e| Fault::malformed(format!("{what} {text:?} is not a {def}: {e}")))
 }
 fn clip(mut text: String) -> String {
     if let Some((at, _)) = text.char_indices().nth(200) {
@@ -317,16 +327,8 @@ fn integer(v: &Json) -> Option<i64> {
     // A range comparison, not abs(): i64::MIN has no absolute value in i64.
     v.as_i64().or_else(|| v.as_f64().filter(|n| n.fract() == 0.0 && n.abs() <= MAX_SAFE as f64).map(|n| n as i64)).filter(|n| (-MAX_SAFE..=MAX_SAFE).contains(n))
 }
-pub(crate) fn token(s: &str) -> bool {
-    let b = s.as_bytes();
-    (1..=64).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
-}
-fn dotted(s: &str) -> bool {
-    let mut parts = s.split('.');
-    let first = parts.next().unwrap_or("");
-    first.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-        && std::iter::once(first).chain(parts).all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-'))
-}
+/// ZoneType describes the zone's shape only in prose (no schema definition owns it), so it stays here, matching the
+/// compiler's types phase.
 pub(crate) fn zone_shape(s: &str) -> bool {
     s.split('/').all(|p| {
         p.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'+' || c == b'-')
@@ -347,8 +349,13 @@ impl Value {
         Ok(match k {
             "bool" => Self::Bool(v.as_bool().ok_or("expected true or false")?),
             "int" => Self::Int { value: whole()?, unit: vt["unit"].as_str().map(str::to_string) },
+            // The spelling is value-types' Decimal definition; Decimal::parse then reads the checked string.
             "decimal" => Self::Decimal {
-                value: v.as_str().and_then(Decimal::parse).ok_or("expected an exact decimal string")?,
+                value: v
+                    .as_str()
+                    .ok_or("expected an exact decimal string".to_string())
+                    .and_then(|t| owned_text("Decimal", "decimal", t).map_err(|f| f.reason))
+                    .and_then(|_| v.as_str().and_then(Decimal::parse).ok_or("expected an exact decimal string".to_string()))?,
                 unit: vt["unit"].as_str().unwrap_or("").into(),
             },
             "duration" => Self::Duration(whole()?),
@@ -461,16 +468,15 @@ impl Value {
                 if int_bound("max_bytes").is_some_and(|m| t.len() as i64 > m) {
                     return Err("text exceeds its byte limit".into());
                 }
-                let ok = match vt["format"].as_str() {
-                    Some("token") => token(t),
-                    Some("text_key") => dotted(t),
-                    Some("uri") => t.strip_prefix("https://").is_some_and(|r| !r.is_empty() && !r.chars().any(|c| c.is_whitespace() || c == '\u{feff}')),
-                    _ => true,
-                };
-                if ok {
-                    Ok(())
-                } else {
-                    Err("text doesn't match its format".into())
+                match vt["format"].as_str() {
+                    // TextType says a token text is a Token and a text_key a dotted key: value-types' own definitions.
+                    Some("token") => owned_text("Token", "text", t),
+                    Some("text_key") => owned_text("DottedId", "text key", t),
+                    // An https URL is stated only in TextType's prose, with no definition to check against.
+                    Some("uri") if !t.strip_prefix("https://").is_some_and(|r| !r.is_empty() && !r.chars().any(|c| c.is_whitespace() || c == '\u{feff}')) => {
+                        Err(Fault::malformed(format!("{t:?} is not an https address")))
+                    }
+                    _ => Ok(()),
                 }
             }
             ("choice", Self::Choice(c)) => {
@@ -480,17 +486,8 @@ impl Value {
                     Err(format!("{c} is not a declared choice").into())
                 }
             }
-            ("colour", Self::Colour(c)) => {
-                let hex = c.as_str().is_some_and(|s| {
-                    (s.len() == 7 || s.len() == 9) && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                });
-                let token_ref = c.as_object().is_some_and(|o| o.len() == 1 && o.get("token").is_some_and(Json::is_string));
-                if hex || token_ref {
-                    Ok(())
-                } else {
-                    Err(Fault::malformed("expected #rrggbb, #rrggbbaa or a theme token reference"))
-                }
-            }
+            // design.schema.json's Colour: #rrggbb, #rrggbbaa, or a theme token reference whose name is a Token.
+            ("colour", Self::Colour(c)) => owned("urn:capsuleer:design:1", "Colour", c).map_err(|e| Fault::malformed(format!("not a colour: {e}"))),
             ("length", Self::Length(l)) => {
                 let (digits, unit) = if l == "auto" {
                     ("0", "auto")
@@ -510,14 +507,8 @@ impl Value {
                 }
                 Ok(())
             }
-            ("ref", Self::Ref(r)) => {
-                let ok = if matches!(vt["to"].as_str(), Some("token" | "part")) { token(r) } else { dotted(r) };
-                if ok {
-                    Ok(())
-                } else {
-                    Err(format!("{r} is not a valid reference id").into())
-                }
-            }
+            // RefType: a DottedId, or a Token for tokens and parts.
+            ("ref", Self::Ref(r)) => owned_text(if matches!(vt["to"].as_str(), Some("token" | "part")) { "Token" } else { "DottedId" }, "reference", r),
             ("list", Self::List(items)) => {
                 if int_bound("max_items").is_some_and(|m| items.len() as i64 > m) || (items.len() as i64) < int_bound("min_items").unwrap_or(0) {
                     return Err(format!("{} items is outside the list's bounds", items.len()).into());
@@ -531,7 +522,8 @@ impl Value {
                 if int_bound("max_entries").is_some_and(|m| entries.len() as i64 > m) {
                     return Err("too many map entries".to_string().into());
                 }
-                entries.iter().try_for_each(|(key, x)| if token(key) { x.check(&vt["value"]) } else { Err(Fault::malformed(format!("invalid map key {key}"))) })
+                // MapType's keys are Tokens.
+                entries.iter().try_for_each(|(key, x)| owned_text("Token", "map key", key).and_then(|_| x.check(&vt["value"])))
             }
             ("object", Self::Record(fields)) => {
                 if let Some(r) = vt["required"].as_array().and_then(|r| r.iter().filter_map(Json::as_str).find(|r| !fields.contains_key(*r))) {
