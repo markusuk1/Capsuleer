@@ -631,3 +631,92 @@ fn the_same_image_and_inputs_give_the_same_values() {
     assert_eq!(runs[0], runs[1]);
     assert!(runs[0].contains(r#""0.285714286""#), "{}", runs[0]);
 }
+
+#[test]
+fn whole_numbers_at_the_integer_boundaries() {
+    // Host whole numbers outside JavaScript's safe range are parse failures, never a panic - i64::MIN included.
+    let safe = 9_007_199_254_740_991i64;
+    let wide = json!({"kind": "int", "min": -safe, "max": safe, "unit": "count"});
+    for (n, ok) in [(json!(safe), true), (json!(-safe), true), (json!(safe + 1), false), (json!(-safe - 1), false), (json!(i64::MIN), false), (json!(i64::MAX), false), (json!(u64::MAX), false)] {
+        assert_eq!(Value::parse(&wide, &n).is_ok(), ok, "{n}");
+    }
+    let mul = |a: Json, b: Json| math("mul", wide.clone(), a, b);
+    assert_eq!(code(&rule(json!({"name": "math", "fn": "add"}), &[input("a", wide.clone()), input("b", wide.clone()), output("out", wide.clone())], &[("a", json!(i64::MIN)), ("b", json!(1))])["out"]), "parse_failed");
+    // -2^52 * 2^11 is exactly i64::MIN: an exact product past the safe range is overflow.
+    assert_eq!(code(&mul(json!(-4_503_599_627_370_496i64), json!(2048))), "overflow");
+    assert_eq!(mul(json!(-4_503_599_627_370_496i64), json!(1)), known(json!(-4_503_599_627_370_496i64)));
+}
+
+/// One rule in a program of its own, evaluated at each recorded time with the inputs given for it.
+fn over_time(op: Json, ports: &[Json], steps: &[(Option<i64>, Inputs)], port: &str) -> Vec<Json> {
+    let image = Build::new().rule("t.r", op, ports).program("t.p", &[], &["t.r"], &[], None).image();
+    let mut session = Session::new(&image, "en-GB");
+    steps
+        .iter()
+        .map(|(at, inputs)| {
+            let inputs = at.map_or_else(|| inputs.clone(), |t| inputs.clone().at(t));
+            session.evaluate("t.p", &inputs).unwrap().value("t.r", port).unwrap().to_json()
+        })
+        .collect()
+}
+
+#[test]
+fn timers_fire_on_the_recorded_clock() {
+    let ports = [input("start", signal()), input("stop", signal()), input("reset", signal()), output("due", signal())];
+    let fire = |port: &str| Inputs::new().value("t.r", port, Runtime::Known(Value::Signal));
+    let due = known(json!({"signal": true}));
+    let repeating = over_time(
+        json!({"name": "timer", "duration_ms": 10, "repeat": true}),
+        &ports,
+        &[
+            (Some(0), fire("start")),
+            (Some(5), Inputs::new()),
+            (Some(10), Inputs::new()),
+            (Some(25), Inputs::new()),
+            (Some(27), fire("reset")),
+            (Some(35), Inputs::new()),
+            (Some(37), Inputs::new()),
+            (Some(40), fire("stop")),
+            (Some(100), Inputs::new()),
+        ],
+        "due",
+    );
+    let states: Vec<_> = repeating.iter().map(|r| if r == &due { "due" } else { r["state"].as_str().unwrap() }).collect();
+    // Due at 10; a late evaluation at 25 fires once and is next due at 30; reset at 27 moves that to 37; stop ends it.
+    assert_eq!(states, ["unknown", "unknown", "due", "due", "unknown", "unknown", "due", "unknown", "unknown"]);
+    let once = over_time(json!({"name": "timer", "duration_ms": 10, "repeat": false}), &ports, &[(Some(0), fire("start")), (Some(10), Inputs::new()), (Some(20), Inputs::new())], "due");
+    assert_eq!((once[1].clone(), once[2]["state"].clone()), (due, json!("unknown")));
+    let unclocked = over_time(json!({"name": "timer", "duration_ms": 10, "repeat": true}), &ports, &[(None, fire("start"))], "due");
+    assert_eq!(unclocked[0]["state"], "unknown", "no clock is read without the run's recorded time");
+    let failed = Inputs::new().value("t.r", "start", Runtime::error("timeout", "slow"));
+    let failed = over_time(json!({"name": "timer", "duration_ms": 10, "repeat": true}), &ports, &[(Some(0), failed)], "due");
+    assert_eq!(code(&failed[0]), "timeout");
+}
+
+#[test]
+fn cycles_step_their_levels_on_the_recorded_clock() {
+    let level = json!({"kind": "decimal", "unit": "percent"});
+    let cycle = |extra: Json, times: &[Option<i64>]| {
+        let mut op = json!({"name": "cycle", "unit": "percent", "initial": "0", "step": {"kind": "add", "by": "1"}, "min": "0", "max": "3", "end": "reset", "duration_ms": 10, "rounding": "half_even"});
+        for (k, v) in extra.as_object().unwrap() {
+            op[k] = v.clone();
+        }
+        let steps: Vec<_> = times.iter().map(|t| (*t, Inputs::new())).collect();
+        over_time(op, &[output("out", level.clone())], &steps, "out").into_iter().map(|r| r.get("value").cloned().unwrap_or(r)).collect::<Vec<_>>()
+    };
+    // The reviewer's probe: the first evaluation shows the initial level.
+    assert_eq!(cycle(json!({"initial": "70", "max": "100"}), &[Some(0)]), [json!("70")]);
+    // Levels 0..3, one every 10 ms from the first evaluation (at 100 here); reset starts again, bounce walks back.
+    let times = [100, 110, 135, 140, 150, 160, 170].map(Some);
+    assert_eq!(cycle(json!({}), &times), ["0", "1", "3", "0", "1", "2", "3"].map(|x| json!(x)));
+    assert_eq!(cycle(json!({"end": "bounce"}), &times), ["0", "1", "3", "2", "1", "0", "1"].map(|x| json!(x)));
+    // mul by 1.5, floored to halves: 1, 1.5, 2 (2.25), 3; 4.5 is past max.
+    let mul = json!({"initial": "1", "step": {"kind": "mul", "by": "1.5"}, "quantum": "0.5", "rounding": "floor", "max": "4"});
+    assert_eq!(cycle(mul, &[0, 10, 20, 30, 40].map(Some)), ["1", "1.5", "2", "3", "1"].map(|x| json!(x)));
+    assert_eq!(cycle(json!({"max_levels": 2}), &[0, 10, 20, 30].map(Some)), ["0", "1", "0", "1"].map(|x| json!(x)));
+    // A step that leaves the level unchanged ends the walk.
+    assert_eq!(cycle(json!({"step": {"kind": "mul", "by": "1"}, "initial": "2"}), &[0, 10].map(Some)), ["2", "2"].map(|x| json!(x)));
+    let outside = cycle(json!({"initial": "5"}), &[Some(0)]);
+    assert_eq!(code(&outside[0]), "refused");
+    assert_eq!(cycle(json!({}), &[None])[0]["state"], "unknown", "no clock is read without the run's recorded time");
+}

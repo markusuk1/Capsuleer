@@ -37,6 +37,10 @@ pub(crate) enum State {
     Peak(Value),
     Cache(Value, Option<i64>),
     Window(Vec<i64>),
+    /// When a running timer is next due.
+    Timer(Option<i64>),
+    /// When the cycle started, and how many levels it has once a walk has found its last.
+    Cycle { start: i64, levels: Option<u64> },
 }
 
 fn refused(reason: impl Into<String>) -> Runtime {
@@ -176,7 +180,46 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
             *state = Some(State::Window(times));
             return out("out", Runtime::Known(count));
         }
-        "timer" | "cycle" => return every(node, Runtime::unknown(format!("{name} runs from the run queue on the recorded clock, a later runtime stage"))),
+        "timer" => {
+            if let Some(e) = ["start", "stop", "reset"].iter().filter_map(|p| one(ins, p)).find(|r| matches!(r, Runtime::Error { .. })) {
+                return out("due", e.clone());
+            }
+            let Some(now) = cx.at else { return out("due", Runtime::unknown("the run has no recorded clock time")) };
+            let every_ms = node.op["duration_ms"].as_i64().unwrap_or(0).max(1);
+            let mut next = match state.take() {
+                Some(State::Timer(next)) => next,
+                _ => None,
+            };
+            // Due when the recorded time reaches the due time; a repeating timer is next due one period after the last
+            // due time it passed, so a late evaluation fires once rather than once per missed period.
+            let due = match next {
+                Some(t) if now >= t => {
+                    next = (node.op["repeat"] == true).then(|| t + every_ms * ((now - t) / every_ms + 1));
+                    Runtime::Known(Value::Signal)
+                }
+                _ => Runtime::unknown("the timer isn't due"),
+            };
+            // start runs a stopped timer, reset starts a running one's count again, and stop ends it (stop wins).
+            if fired(ins, "start") && next.is_none() || fired(ins, "reset") && next.is_some() {
+                next = Some(now + every_ms);
+            }
+            if fired(ins, "stop") {
+                next = None;
+            }
+            *state = Some(State::Timer(next));
+            return out("due", due);
+        }
+        "cycle" => {
+            let Some(now) = cx.at else { return out("out", Runtime::unknown("the run has no recorded clock time")) };
+            let (start, levels) = match state.take() {
+                Some(State::Cycle { start, levels }) => (start, levels),
+                _ => (now, None),
+            };
+            let r = cycle(node, (now - start).max(0), levels);
+            let levels = r.as_ref().map_or(levels, |(_, n)| *n);
+            *state = Some(State::Cycle { start, levels });
+            return out("out", r.map_or_else(|e| e, |(v, _)| Runtime::Known(v)));
+        }
         _ => {}
     }
     if let Some(r) = blocked(ins.values().flatten()) {
@@ -410,7 +453,7 @@ pub(crate) fn arith(f: &str, a: &Value, b: &Value) -> Result<Value, Runtime> {
             "max" => Some(x.max(y)),
             _ => return Err(refused(format!("unknown arithmetic {f}"))),
         };
-        r.filter(|r| r.abs() <= MAX_SAFE).ok_or_else(overflow)
+        r.filter(|r| (-MAX_SAFE..=MAX_SAFE).contains(r)).ok_or_else(overflow)
     };
     match (a, b) {
         (Value::Int { value: x, unit: u }, Value::Int { value: y, unit: v }) if u == v => Ok(Value::Int { value: whole(*x, *y)?, unit: u.clone() }),
@@ -474,6 +517,69 @@ fn interval_math(f: &str, a: &Interval, b: &Interval) -> Result<Interval, Runtim
         _ => None,
     };
     Ok(Interval { lo, hi, lo_inclusive, hi_inclusive, best })
+}
+
+/// The level a cycle shows `elapsed` ms after it started, with its level count once known. Levels run from initial,
+/// one step (add or mul by) every duration_ms, each rounded to quantum by rounding (a mul to nine places by rounding
+/// too), while they stay within min..max, change, and number at most max_levels. After the last level, reset starts
+/// again from the first; bounce walks back towards it without repeating either end. `levels` saves finding the end.
+fn cycle(node: &Node, elapsed: i64, levels: Option<u64>) -> Result<(Value, Option<u64>), Runtime> {
+    let op = node.op;
+    let dec = |v: &Json, what: &str| Decimal::parse(v.as_str().unwrap_or("")).ok_or_else(|| refused(format!("cycle's {what} is not an exact decimal")));
+    let (initial, min, max, by) = (dec(&op["initial"], "initial")?, dec(&op["min"], "min")?, dec(&op["max"], "max")?, dec(&op["step"]["by"], "step")?);
+    let mode = Rounding::parse(param(node, "rounding")).ok_or_else(|| refused("unknown rounding mode"))?;
+    let quantum = op.get("quantum").map(|q| dec(q, "quantum")).transpose()?;
+    if quantum.is_some_and(|q| q <= Decimal::from_int(0)) {
+        return Err(refused("cycle's quantum is not above zero"));
+    }
+    let round = |x: Decimal| quantum.map_or(Some(x), |q: Decimal| x.round_to(q, mode)).ok_or_else(overflow);
+    let within = |x: Decimal| min <= x && x <= max;
+    let first = round(initial)?;
+    if !within(first) {
+        return Err(refused("cycle's first level is outside min..max"));
+    }
+    // The level after x, or None when x is the last.
+    let next = |x: Decimal, i: u64| -> Result<Option<Decimal>, Runtime> {
+        if op["max_levels"].as_u64().is_some_and(|cap| i + 1 >= cap) {
+            return Ok(None);
+        }
+        let y = match op["step"]["kind"].as_str() {
+            Some("add") => x.add(by),
+            Some("mul") => x.mul(by, mode),
+            _ => return Err(refused("cycle's step is neither add nor mul")),
+        };
+        let y = round(y.ok_or_else(overflow)?)?;
+        Ok((within(y) && y != x).then_some(y))
+    };
+    // Walks from the first level to index `to`, or to the last level if that comes first, giving the count then.
+    let walk = |to: u64| -> Result<(Decimal, Option<u64>), Runtime> {
+        let (mut level, mut i) = (first, 0);
+        while i < to {
+            match next(level, i)? {
+                Some(y) => (level, i) = (y, i + 1),
+                None => return Ok((level, Some(i + 1))),
+            }
+        }
+        Ok((level, None))
+    };
+    let step = (elapsed / op["duration_ms"].as_i64().unwrap_or(0).max(1)) as u64;
+    let index = |n: u64| match (param(node, "end"), n) {
+        ("bounce", 2..) => {
+            let i = step % (2 * n - 2);
+            if i < n { i } else { 2 * n - 2 - i }
+        }
+        _ => step % n,
+    };
+    let n = match levels {
+        Some(n) => n,
+        None => match walk(step)? {
+            // The walk reached this step before any end, so this is the level whichever way the cycle ends.
+            (level, None) => return Ok((Value::Decimal { value: level, unit: param(node, "unit").into() }, None)),
+            (_, Some(n)) => n,
+        },
+    };
+    let (level, _) = walk(index(n))?;
+    Ok((Value::Decimal { value: level, unit: param(node, "unit").into() }, Some(n)))
 }
 
 /// A value in another unit of its dimension, by the units' exact scales, rounded half to even at nine places.

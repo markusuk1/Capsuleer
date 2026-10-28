@@ -269,7 +269,8 @@ fn kind(vt: &Json) -> &str {
 }
 /// A JSON integer as JavaScript reads it, within the safe range.
 fn integer(v: &Json) -> Option<i64> {
-    v.as_i64().or_else(|| v.as_f64().filter(|n| n.fract() == 0.0 && n.abs() <= MAX_SAFE as f64).map(|n| n as i64)).filter(|n| n.abs() <= MAX_SAFE)
+    // A range comparison, not abs(): i64::MIN has no absolute value in i64.
+    v.as_i64().or_else(|| v.as_f64().filter(|n| n.fract() == 0.0 && n.abs() <= MAX_SAFE as f64).map(|n| n as i64)).filter(|n| (-MAX_SAFE..=MAX_SAFE).contains(n))
 }
 pub(crate) fn token(s: &str) -> bool {
     let b = s.as_bytes();

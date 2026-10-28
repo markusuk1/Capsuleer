@@ -9,9 +9,11 @@
 //! against the port's declared type. Nothing reads a clock, randomness or a float, so the same image and inputs give
 //! the same values everywhere; it runs on the CPU only (decision gpu_use).
 //!
-//! Left for later stages: scripts, triggers, effects, budgets (a program's max_effects included) and traces; the
-//! timer and cycle ops, which fire from the run queue on the recorded clock; and zone rules beyond UTC and fixed
-//! Etc/GMT offsets, which the image doesn't pin yet.
+//! The time-keeping ops (cache, count_in_window, timer, cycle) read only the run's recorded time: a timer is due on
+//! the first evaluation at or after its due time, and a cycle shows the level for the time since its first evaluation.
+//! Left for later stages: scripts, triggers, effects, budgets (a program's max_effects included) and traces; waking a
+//! program when a timer or cycle comes due, which is the run queue's; and zone rules beyond UTC and fixed Etc/GMT
+//! offsets, which the image doesn't pin yet.
 mod digest;
 mod ops;
 mod time;
