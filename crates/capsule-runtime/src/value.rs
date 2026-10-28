@@ -285,17 +285,22 @@ impl From<&str> for Fault {
     }
 }
 
-/// A menu, keymap or style value, read by the generated type of the schema its kind names (menu.schema.json's Menu,
-/// keymap.schema.json's Keymap, design.schema.json's PartStyle). That checks its structure - fields, kinds and
-/// variants - as capsule-types reads it; patterns and lengths stay with the validator.
+/// A menu, keymap or style value, checked against the definition its kind names (menu.schema.json's Menu,
+/// keymap.schema.json's Keymap, design.schema.json's PartStyle) by the compiler's own schema checker over the schemas
+/// this runtime ships, as the compiler checks a stored value of that kind: every constraint the schemas state -
+/// fields, array limits, patterns, ranges and enums - with no copy of them here.
 fn structured(kind: &str, v: &Json) -> Result<(), String> {
-    use capsule_types::{design::PartStyle, keymap::Keymap, menu::Menu};
-    let read = match kind {
-        "menu" => serde_json::from_value::<Menu>(v.clone()).map(drop),
-        "keymap" => serde_json::from_value::<Keymap>(v.clone()).map(drop),
-        _ => serde_json::from_value::<PartStyle>(v.clone()).map(drop),
+    let (schema, def) = match kind {
+        "style" => ("design", "PartStyle"),
+        "menu" => ("menu", "Menu"),
+        _ => ("keymap", "Keymap"),
     };
-    read.map_err(|e| format!("not a {kind}: {e}"))
+    let schemas = crate::digest::schemas()?;
+    let doc = schemas.docs.get(&format!("urn:capsuleer:{schema}:1")).ok_or_else(|| format!("this runtime ships no {schema} schema"))?;
+    match schemas.check(&doc["$defs"][def], v, "$", doc, "").first() {
+        Some(e) => Err(format!("not a {kind}: {} {}", e.path, e.message)),
+        None => Ok(()),
+    }
 }
 fn clip(mut text: String) -> String {
     if let Some((at, _)) = text.char_indices().nth(200) {

@@ -899,3 +899,54 @@ fn no_op_panics_at_the_integer_limits() {
     }
     assert!(runs > 3000, "{runs} outputs checked");
 }
+
+#[test]
+fn structured_values_meet_every_schema_constraint() {
+    // The reviewer's four cases, each refused with the schema's own reason, on both the JSON and prebuilt paths.
+    let binding = json!({"scope": "focused", "trigger": {"kind": "chord", "chord": {"key": "h"}}, "target": {"kind": "action", "action": "help"}});
+    let cases = [
+        ("menu", json!({"items": [{"kind": "action", "action": "help"}]}), json!({"items": []}), "violates minItems"),
+        ("keymap", json!({"bindings": [binding]}), json!({"bindings": vec![binding.clone(); 129]}), "violates maxItems"),
+        ("style", json!({"base": {"opacity": 100}}), json!({"base": {"opacity": 101}}), "outside maximum 100"),
+        ("style", json!({"base": {"text_colour": "#123456"}}), json!({"base": {"text_colour": "banana"}}), "S_"),
+    ];
+    for (kind, good, bad, why) in cases {
+        let vt = json!({ "kind": kind });
+        assert!(Value::parse(&vt, &good).is_ok(), "{kind} {good}");
+        let refusal = Value::parse(&vt, &bad).unwrap_err();
+        assert!(why == "S_" || refusal.contains(why), "{kind}: {refusal}");
+        let built = |value: &Json| Value::Data { kind: kind.into(), value: value.clone() };
+        assert!(built(&good).check(&vt).is_ok(), "{kind} {good}");
+        assert_eq!(built(&bad).check(&vt).unwrap_err().code, "parse_failed", "{kind} {bad}");
+        // Through a port, too: a host's JSON and a host's built value are both parse_failed.
+        let ports = [input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt.clone())];
+        let pick = |given: &dyn Fn(Inputs) -> Inputs| rule_with(json!({"name": "select"}), &ports, |i| given(i.json("t.r", "when", json!(true))))["out"].clone();
+        assert_eq!(code(&pick(&|i| i.json("t.r", "then", bad.clone()))), "parse_failed", "{kind}");
+        assert_eq!(code(&pick(&|i| i.value("t.r", "then", Runtime::Known(built(&bad))))), "parse_failed", "{kind}");
+    }
+    // banana is refused by the colour definition the schema states, not by a rule written here.
+    assert!(Value::parse(&json!({"kind": "style"}), &json!({"base": {"text_colour": "banana"}})).unwrap_err().contains("text_colour"));
+}
+
+#[test]
+fn the_embedded_schema_loader_matches_the_directory_loader() {
+    // The runtime loads the shipped schemas from bytes; the compiler loads them from the directory. Both give the same
+    // set, so the runtime checks structured values against exactly the schemas the compiler does.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../capsuleer-schemas");
+    let mut errors = vec![];
+    let from_dir = capsule_compiler::Schemas::load(&dir, &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    let files: Vec<(String, String)> = std::fs::read_dir(dir.join("schemas"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap()))
+        .collect();
+    let documents: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let from_bytes = capsule_compiler::Schemas::from_documents(&documents, &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!((from_bytes.docs, from_bytes.files), (from_dir.docs, from_dir.files));
+    // A document that isn't JSON, or has no $id, is reported as the directory loader reports it.
+    capsule_compiler::Schemas::from_documents(&[("broken.schema.json", "{"), ("anonymous.schema.json", "{}")], &mut errors);
+    assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["P_JSON", "S_ID"]);
+}

@@ -2,14 +2,18 @@
 //! The runtime's own schema-index digest for an image, worked out from the schemas it ships, as the image schema's
 //! built_against.schema_index describes: app-image, plus the menu, keymap and design schemas when the image's
 //! declared typed values hold one, plus every schema those reach through $ref.
+use capsule_compiler::Schemas;
 use serde_json::Value as Json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 macro_rules! shipped {
-    ($($file:literal),* $(,)?) => { &[$(include_str!(concat!("../../../capsuleer-schemas/schemas/", $file))),*] };
+    ($($file:literal),* $(,)?) => { &[$(($file, include_str!(concat!("../../../capsuleer-schemas/schemas/", $file)))),*] };
 }
-/// Every schema in schemas/index.json, as this runtime was built with them.
-const SCHEMAS: &[&str] = shipped!(
+/// Every schema in schemas/index.json, as this runtime was built with them: (file name, JSON text).
+const SCHEMAS: &[(&str, &str)] = shipped!(
     "app-image.schema.json", "capsule-type.schema.json", "capsule.schema.json", "change-set.schema.json",
     "core.schema.json", "design.schema.json", "keymap.schema.json", "menu.schema.json", "migration.schema.json",
     "package.schema.json", "renderer-contracts.json", "renderer-props.schema.json", "schema-index.schema.json",
@@ -17,6 +21,23 @@ const SCHEMAS: &[&str] = shipped!(
     "setting-value.schema.json", "test.schema.json", "text.schema.json", "theme.schema.json", "trace.schema.json",
     "value-types.schema.json",
 );
+
+/// The shipped schemas, loaded once by the compiler's own loader and checker (decision capsule_compiler: one
+/// implementation of the schema rules), or why they don't load.
+pub(crate) fn schemas() -> Result<&'static Schemas, String> {
+    static LOADED: OnceLock<Result<Schemas, String>> = OnceLock::new();
+    LOADED
+        .get_or_init(|| {
+            let mut errors = vec![];
+            let schemas = Schemas::from_documents(SCHEMAS, &mut errors);
+            match errors.first() {
+                Some(e) => Err(format!("a shipped schema doesn't load: {} {}", e.path, e.message)),
+                None => Ok(schemas),
+            }
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 fn entries(v: &Json) -> impl Iterator<Item = (&String, &Json)> {
     v.as_object().into_iter().flat_map(|m| m.iter())
@@ -94,18 +115,14 @@ pub(crate) fn expected(image: &Json, settings: &BTreeMap<String, Json>) -> Resul
             }
         }
     }
-    let mut docs = BTreeMap::new();
-    for text in SCHEMAS {
-        let doc: Json = serde_json::from_str(text).map_err(|e| format!("a shipped schema doesn't parse: {e}"))?;
-        docs.insert(doc["$id"].as_str().unwrap_or("").to_string(), doc);
-    }
+    let docs = &schemas()?.docs;
     const VALUE_SCHEMAS: [(&str, &str); 3] = [("menu", "urn:capsuleer:menu:1"), ("keymap", "urn:capsuleer:keymap:1"), ("style", "urn:capsuleer:design:1")];
     let (needed, optional): (Vec<_>, Vec<_>) = VALUE_SCHEMAS.iter().partition(|(kind, _)| kinds.seen.contains(*kind));
     let optional = if kinds.untyped { optional } else { vec![] };
     (0..1usize << optional.len())
         .map(|subset| {
             let extra = optional.iter().enumerate().filter(|(i, _)| subset >> i & 1 == 1).map(|(_, x)| x);
-            digest(&docs, needed.iter().chain(extra).map(|(_, id)| id.to_string()).collect())
+            digest(docs, needed.iter().chain(extra).map(|(_, id)| id.to_string()).collect())
         })
         .collect()
 }

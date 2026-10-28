@@ -60765,7 +60765,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 373 - change sets checked as one unit (sound puts beside a shape-failing put)
       and catalogue name suggestions.
-  reviewed_sha256: 623566a589902cbe4bb1384d5475ddc656c6f89637b0fd7afe2a92e803608c9a
+  reviewed_sha256: fc076491cb291895c9d1ff5c75af6deb436c90d9f3156afd161d0645de9c2856
 - path: crates/capsule-compiler/src/logic.rs
   role: implementation
   mode: inline
@@ -61312,7 +61312,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 373 - change sets checked as one unit (sound puts beside a shape-failing put)
       and catalogue name suggestions.
-  reviewed_sha256: b0506574d054ff4ca67b9aebc5dfba24c38b7a01e00e4038710d75978c315efd
+  reviewed_sha256: 1bbfed3f04d1d01e198e34388822c0c18c9aa3c1a506a5d656a63199fc305d2e
 - path: crates/capsule-compiler/src/text.rs
   role: implementation
   mode: inline
@@ -62093,7 +62093,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - manifest of the runtime crate; the compiler is only a test dependency.
-  reviewed_sha256: fc810e81ad5895b298695478ea70ebf957989decfed1e947babe61900f4635ca
+  reviewed_sha256: d83cfe0cea4727ed4f2d11aabfd8e0ae9eee2b3a7b43af9e52ce8ce368154efb
 - path: crates/capsule-runtime/src/digest.rs
   role: implementation
   mode: inline
@@ -62198,7 +62198,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - the runtime's schema-index digest from the schemas it ships, and SHA-256.
-  reviewed_sha256: 9d97f8e64da2fe49238ed59ca197d9c6a0f574cae81a34a9fb6e19b2ad42bd54
+  reviewed_sha256: ae390ede5b26b0089eaf12dee896cc7fa3852e5c72fee63fdf4a9b6306028867
 - path: crates/capsule-runtime/src/lib.rs
   role: implementation
   mode: inline
@@ -62618,7 +62618,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - run-time values of every REQ-0039 type, exact decimals, unknown and error.
-  reviewed_sha256: 8d03bd99f99ed023f3ae66bbfcb0c887f1cbe9e2a28be2fa9f0c3702186619f3
+  reviewed_sha256: f02adee4bcf79307c8ef2bc82d8e5f96791d3d593ca59c27a77901f8af835f08
 - path: crates/capsule-runtime/tests/corpus.rs
   role: test
   mode: inline
@@ -62902,7 +62902,7 @@ files:
     reviewed_revision: 4
     review_note: Ticket 379 - TST-0024's run-time part, each op's results on fixed inputs and refused
       mismatches.
-  reviewed_sha256: 1f837abc8f4f6d897bc22a5fc6b5ec82a38c42093de4d623ea7df88eb6ed4399
+  reviewed_sha256: f660b6b34bb7948676435d418c43874eecec78a9b652dcba10738bcc82115f52
 - path: crates/capsule-types/Cargo.toml
   role: implementation
   mode: inline
