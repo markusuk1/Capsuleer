@@ -34,10 +34,13 @@ const LAYERS: [&str; 6] = ["catalogue_default", "type_default", "own", "shared",
 pub struct Refusal {
     pub code: &'static str,
     pub message: String,
+    /// When a setting layer's value failed the boundary, the run-time code it failed with (parse_failed or refused),
+    /// so a port bound to the setting gives the same code a port given the value directly does.
+    pub value_code: Option<String>,
 }
 impl Refusal {
     fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self { code, message: message.into(), value_code: None }
     }
 }
 impl std::fmt::Display for Refusal {
@@ -234,7 +237,7 @@ impl Image {
                     // Every layer's value crosses the boundary, a stored one from the host included.
                     Some(d) => match admit(&d["value_type"], &Input::Json(v.clone())) {
                         Runtime::Known(_) => {}
-                        Runtime::Error { code, reason } => return Err(bad(format!("{code}: {reason}"))),
+                        Runtime::Error { code, reason } => return Err(Refusal { value_code: Some(code.clone()), ..bad(format!("{code}: {reason}")) }),
                         Runtime::Unknown(reason) => return Err(bad(reason)),
                     },
                     // A package's setting has no value type in the image or the shipped catalogue, so a stored value
@@ -522,7 +525,7 @@ impl<'a> Session<'a> {
             "setting" => match self.image.setting(id, target, inputs) {
                 Ok(Resolved::Value { value, .. }) => admit(&port.value_type, &Input::Json(value)),
                 Ok(Resolved::Off) => Runtime::unknown(format!("setting {target} is off for {id}")),
-                Err(e) => Runtime::error(value::REFUSED, e.message),
+                Err(e) => Runtime::error(e.value_code.as_deref().unwrap_or(value::REFUSED), e.message),
             },
             "variable" => match self.variable(target, inputs) {
                 Runtime::Known(v) => admit(&port.value_type, &Input::Value(Runtime::Known(v))),

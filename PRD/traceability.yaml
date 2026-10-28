@@ -59907,9 +59907,11 @@ files:
 - path: crates/capsule-compiler/README.md
   role: support
   mode: inline
-  reason: Ticket 355 - document image emission, canonical bytes, source maps, refusal behavior and the
-    confidentiality gate that currently prevents end-to-end emission.
+  reason: Ticket 395 - document byte-preserving emission optimizations, native scaling and stage profiles.
   references:
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Ticket 395 - record determinism, schema parity and native performance evidence.
   - id: BRN-0022
     reviewed_revision: 1
     review_note: Ticket 355 - retain the app-image origin for compiled renderer inputs and source maps.
@@ -60024,7 +60026,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 373 - change sets checked as one unit (sound puts beside a shape-failing put)
       and catalogue name suggestions.
-  reviewed_sha256: 8ebbeb5c7648eb987b0e445515a95b681dee5590b4d2e36e22ced59ed1793655
+  reviewed_sha256: ae24d49031b300af362ffaa633f4de54b9e57059ea3b4f6a0c83690b46d4f7b2
 - path: crates/capsule-compiler/src/acceptance.rs
   role: implementation
   mode: inline
@@ -60243,7 +60245,8 @@ files:
 - path: crates/capsule-compiler/src/canonical.rs
   role: implementation
   mode: inline
-  reason: Ticket 355 - canonical UTF-16 JSON, ECMAScript numbers and schema-index SHA-256.
+  reason: Ticket 395 - encode canonical JSON in one buffer, preserving UTF-16 ordering and ECMAScript
+    numbers.
   references:
   - id: BRN-0025
     reviewed_revision: 1
@@ -60349,7 +60352,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 355 - reviewed canonical image emission, named sources, pinned references, graph
       compilation, layer contracts and deterministic schema-checked output.
-  reviewed_sha256: 0e5e84a6b70ce7d06f8ae22d9b6c9aab8820903fe08880a4d77c8795d2d85b95
+  reviewed_sha256: ef52a2be6d68cae7d314974ffe48619328dd5903a571da70ff9243a4580e0d50
 - path: crates/capsule-compiler/src/confidentiality.rs
   role: implementation
   mode: inline
@@ -60442,7 +60445,7 @@ files:
 - path: crates/capsule-compiler/src/emit.rs
   role: implementation
   mode: inline
-  reason: Ticket 355 - compile a snapshot to a schema-checked image with pins, layers, graphs and sources.
+  reason: Ticket 395 - use a cache scoped to the finished image's schema check without changing its contents.
   references:
   - id: BRN-0025
     reviewed_revision: 1
@@ -60548,7 +60551,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 355 - reviewed canonical image emission, named sources, pinned references, graph
       compilation, layer contracts and deterministic schema-checked output.
-  reviewed_sha256: 4d3ef252ea5334fc63a8877b1f258b2fc5c45bdd0275848970d24eed8b6affbd
+  reviewed_sha256: b19975d175f1581f635aacb4ec0b1fed9c882c11991bad3950ee1bf3f63ecc3e
 - path: crates/capsule-compiler/src/evolution.rs
   role: implementation
   mode: inline
@@ -61209,9 +61212,15 @@ files:
 - path: crates/capsule-compiler/src/schema.rs
   role: implementation
   mode: inline
-  reason: Ticket 252 - report pattern compile failures in schema audits and matching, preserving internal
-    errors through alternatives and negation.
+  reason: Ticket 395 - reuse pattern outcomes and successful flat-reference checks during image validation;
+    preserve diagnostics, alternatives and internal pattern errors.
   references:
+  - id: ARC-0011
+    reviewed_revision: 3
+    review_note: Ticket 395 - validate the unchanged image contract with a cache scoped to one image.
+  - id: IMP-0009
+    reviewed_revision: 4
+    review_note: Ticket 395 - reduce repeated image schema work without changing the checking phases.
   - id: BRN-0025
     reviewed_revision: 1
     review_note: Ticket 232 - native types and per-phase parity, exact decimals, inherited signatures
@@ -61324,7 +61333,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 373 - change sets checked as one unit (sound puts beside a shape-failing put)
       and catalogue name suggestions.
-  reviewed_sha256: 1bbfed3f04d1d01e198e34388822c0c18c9aa3c1a506a5d656a63199fc305d2e
+  reviewed_sha256: 7e3608aecff170ee4c2ca8cb6de7cdefa7f3aca44bca8a4922bb723005aa47b8
 - path: crates/capsule-compiler/src/text.rs
   role: implementation
   mode: inline
@@ -62315,7 +62324,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - image load and refusals, setting layers, host inputs and program evaluation.
-  reviewed_sha256: 47ff592091417306274663c514efa733cf9a47809c5d566855c8f27209c4a67f
+  reviewed_sha256: 5890c5c0371e14525897bfc85ca4617b559582ba37702dd1d0fbfcb2c5fa9fc8
 - path: crates/capsule-runtime/src/ops.rs
   role: implementation
   mode: inline
@@ -62914,7 +62923,7 @@ files:
     reviewed_revision: 4
     review_note: Ticket 379 - TST-0024's run-time part, each op's results on fixed inputs and refused
       mismatches.
-  reviewed_sha256: 496a25f0701be6784d675fc25cde23854a5821f7c4899a2dcbbb97d8b1598016
+  reviewed_sha256: e2b5a6f222a8f6e4bb0b223fc053ece9fe11112f83fa6a46d6108adc7f138ca1
 - path: crates/capsule-types/Cargo.toml
   role: implementation
   mode: inline
@@ -63576,7 +63585,7 @@ files:
   - id: IMP-0001
     reviewed_revision: 1
     review_note: Reviewed against the traceability infrastructure as adopted from App_Shell.
-  reviewed_sha256: 926a3e1861cfaafacad0af079c4e5be3d7372a4a268d5d4562a87072eeed2ceb
+  reviewed_sha256: 74619674821d9dfd8869958108eeea45f85bcadfc936a1fb00cf03c48216a45c
 - path: patterns.yaml
   role: support
   mode: inline
@@ -63594,7 +63603,7 @@ files:
   - id: IMP-0001
     reviewed_revision: 1
     review_note: Reviewed against the traceability infrastructure as adopted from App_Shell.
-  reviewed_sha256: a2a91089e6777dc39ee3673bcf09cc4090db614a23084590c40d4d793e80713e
+  reviewed_sha256: 11ccc350b1a1ade6b69d2e59b8d5b2446f20591593ab63f5e60ea3613407e80c
 - path: scripts/README.md
   role: support
   mode: inline

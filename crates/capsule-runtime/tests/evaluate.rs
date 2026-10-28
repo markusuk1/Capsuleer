@@ -1065,6 +1065,23 @@ fn every_host_value_crosses_one_boundary() {
     let stored = Inputs::new().stored("personal", "monitor.damp.gate", "content.probe.zoom", json!(2));
     assert_eq!(image.setting("monitor.damp.gate", "content.probe.zoom", &stored).err().map(|r| r.code), Some("R_SETTING"));
 
+    // A stored setting reaching a port through a setting binding keeps its boundary code: a malformed menu is
+    // parse_failed there exactly as it is given to the port directly, and a valid one still arrives.
+    let menu = json!({"kind": "menu"});
+    let ports = [input("when", boolean()), input("then", menu.clone()), input("else", menu.clone()), output("out", menu.clone())];
+    let mut build = Build::new().rule("t.r", json!({"name": "select"}), &ports);
+    build.0["capsules"]["t.r"]["declaration"]["bindings"] = json!([{"port": "then", "source": {"kind": "setting", "ref": "content.menu.items"}}]);
+    build.0["capsules"]["t.r"]["settings"].as_object_mut().unwrap().remove("content.menu.items");
+    let image = build.program("t.p", &[], &["t.r"], &[], None).image();
+    let via_setting = |v: Json| Session::new(image, "en-GB").evaluate("t.p", &Inputs::new().json("t.r", "when", json!(true)).stored("personal", "t.r", "content.menu.items", v)).unwrap().value("t.r", "out").unwrap().to_json();
+    let direct = |v: Json| rule_with(json!({"name": "select"}), &ports, |i| i.json("t.r", "when", json!(true)).json("t.r", "then", v.clone()))["out"].clone();
+    let empty = json!({"items": []});
+    assert_eq!(code(&direct(empty.clone())), "parse_failed");
+    assert_eq!(code(&via_setting(empty)), "parse_failed");
+    let good = json!({"items": [{"kind": "action", "action": "help"}]});
+    assert_eq!(via_setting(good.clone()), known(good.clone()));
+    assert_eq!(direct(good.clone()), known(good));
+
     // The image itself: a constraint its typed structure can't see (a source path that isn't a JSON Pointer) is
     // caught by the app-image schema.
     let mut pointer = fixture();
