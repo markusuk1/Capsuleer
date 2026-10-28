@@ -1,0 +1,633 @@
+// trace: BRN-0007 BRN-0008 BRN-0009 BRN-0010 BRN-0011 BRN-0012 BRN-0013 BRN-0015 BRN-0016 BRN-0019 BRN-0020 BRN-0021 BRN-0022 BRN-0023 BRN-0024 BRN-0025 BRN-0027 BRN-0028 BRN-0030 BRN-0038 BRN-0039 REQ-0008 REQ-0009 REQ-0010 REQ-0015 REQ-0024 REQ-0037 REQ-0038 REQ-0039 REQ-0040 REQ-0041 ARC-0013 IMP-0011 TST-0024
+//! The run-time part of TST-0024: each program op computes its expected results on fixed inputs, unknown and error
+//! values travel as REQ-0009 says, and mismatches the compiler can't rule out are refused. Images are built from the
+//! damp-and-loop example image, so every one passes the same load checks a compiled image does.
+use capsule_runtime::{Decimal, Image, Inputs, Resolved, Runtime, Session, Value};
+use serde_json::{json, Value as Json};
+use std::{collections::BTreeMap, path::Path};
+
+fn fixture() -> Json {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../capsuleer-schemas/examples/app-image/valid/damp-and-loop.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+fn load(image: &Json) -> Result<Image, capsule_runtime::Refusal> {
+    Image::load(serde_json::to_string(image).unwrap().as_bytes())
+}
+
+fn port(name: &str, direction: &str, vt: Json) -> Json {
+    json!({"name": name, "direction": direction, "value_type": vt})
+}
+fn input(name: &str, vt: Json) -> Json {
+    port(name, "in", vt)
+}
+fn output(name: &str, vt: Json) -> Json {
+    port(name, "out", vt)
+}
+fn many(name: &str, vt: Json) -> Json {
+    json!({"name": name, "direction": "in", "value_type": vt, "many": true})
+}
+fn dec() -> Json {
+    json!({"kind": "decimal", "unit": "percent"})
+}
+fn int() -> Json {
+    json!({"kind": "int", "min": -1000, "max": 1000, "unit": "count"})
+}
+fn boolean() -> Json {
+    json!({"kind": "bool"})
+}
+fn signal() -> Json {
+    json!({"kind": "signal"})
+}
+fn list_of(item: Json) -> Json {
+    json!({"kind": "list", "item": item, "max_items": 8})
+}
+fn known(v: Json) -> Json {
+    json!({"state": "known", "value": v})
+}
+fn code(r: &Json) -> &str {
+    r["code"].as_str().unwrap_or("")
+}
+
+/// Adds rules (cloned from the fixture's const rule) and programs (cloned from its program) to the fixture.
+struct Build(Json);
+impl Build {
+    fn new() -> Self {
+        Self(fixture())
+    }
+    fn capsule(mut self, template: &str, id: &str, op: Json, ports: &[Json]) -> Self {
+        let mut c = self.0["capsules"][template].clone();
+        c["declaration"]["id"] = json!(id);
+        c["declaration"]["logic"]["op"] = op;
+        c["declaration"]["ports"] = json!(ports);
+        c["ports"] = json!(ports.iter().map(|p| {
+            let mut p = p.clone();
+            p["source"] = json!({"capsule": id, "path": "/ports"});
+            p
+        }).collect::<Vec<_>>());
+        c["source"] = json!({"capsule": id, "path": ""});
+        self.0["capsules"][id] = c;
+        self
+    }
+    fn rule(self, id: &str, op: Json, ports: &[Json]) -> Self {
+        self.capsule("monitor.damp.minimum", id, op, ports)
+    }
+    fn program(mut self, id: &str, interface: &[Json], order: &[&str], wires: &[(&str, &str, &str, &str)], verdict: Option<(&str, &str)>) -> Self {
+        self = self.capsule("monitor.damp", id, json!({"name": "program"}), interface);
+        let d = self.0["capsules"][id]["declaration"].as_object_mut().unwrap();
+        d.insert("wires".into(), json!([]));
+        d.remove("verdict");
+        let pin = |c: &str, p: &str| json!({"capsule": c, "port": p, "revision": 1});
+        let mut p = json!({
+            "revision": 1,
+            "order": order.iter().map(|n| json!({"capsule": n, "revision": 1, "source": {"capsule": n, "path": ""}})).collect::<Vec<_>>(),
+            "wires": wires.iter().map(|(fc, fp, tc, tp)| json!({"from": pin(fc, fp), "to": pin(tc, tp), "source": {"capsule": id, "path": "/wires"}})).collect::<Vec<_>>(),
+            "source": {"capsule": id, "path": ""},
+        });
+        if let Some((c, port)) = verdict {
+            p["verdict"] = json!({"capsule": c, "port": port, "revision": 1, "source": {"capsule": id, "path": "/verdict"}});
+        }
+        self.0["programs"][id] = p;
+        self
+    }
+    fn text(mut self, key: &str, text: &str) -> Self {
+        self.0["text"]["en-GB"][key] = json!({"text": text, "source": {"text": "en-GB", "path": format!("/entries/{key}")}});
+        self
+    }
+    fn image(&self) -> Image {
+        load(&self.0).unwrap()
+    }
+}
+
+/// Evaluates one rule with the given inputs on its ports and gives each output in the Runtime JSON form.
+fn rule_with(op: Json, ports: &[Json], inputs: impl Fn(Inputs) -> Inputs) -> BTreeMap<String, Json> {
+    let image = Build::new().rule("t.r", op, ports).program("t.p", &[], &["t.r"], &[], None).image();
+    let e = Session::new(&image, "en-GB").evaluate("t.p", &inputs(Inputs::new())).unwrap();
+    ports.iter().filter(|p| p["direction"] == "out").map(|p| (p["name"].as_str().unwrap().to_string(), e.value("t.r", p["name"].as_str().unwrap()).unwrap().to_json())).collect()
+}
+fn rule(op: Json, ports: &[Json], inputs: &[(&str, Json)]) -> BTreeMap<String, Json> {
+    rule_with(op, ports, |mut i| {
+        for (p, v) in inputs {
+            i = i.json("t.r", p, v.clone());
+        }
+        i
+    })
+}
+fn math(f: &str, vt: Json, a: Json, b: Json) -> Json {
+    rule(json!({"name": "math", "fn": f}), &[input("a", vt.clone()), input("b", vt.clone()), output("out", vt)], &[("a", a), ("b", b)])["out"].clone()
+}
+
+#[test]
+fn loads_and_evaluates_the_example_program() {
+    let image = load(&fixture()).unwrap();
+    assert_eq!(image.programs().collect::<Vec<_>>(), ["monitor.damp"]);
+    let mut session = Session::new(&image, "en-GB");
+    let damp = session.evaluate("monitor.damp", &Inputs::new().json("cells.humidity", "value", json!("75"))).unwrap();
+    assert_eq!(damp.verdict, Some(Runtime::Known(Value::Bool(true))));
+    assert_eq!((damp.nodes, damp.wires), (3, 2));
+    let dry = session.evaluate("monitor.damp", &Inputs::new().json("cells.humidity", "value", json!("65"))).unwrap();
+    assert_eq!(dry.verdict, Some(Runtime::Known(Value::Bool(false))));
+    let unread = session.evaluate("monitor.damp", &Inputs::new()).unwrap();
+    assert!(matches!(unread.verdict, Some(Runtime::Unknown(_))), "{:?}", unread.verdict);
+}
+
+#[test]
+fn refuses_an_image_it_cannot_trust() {
+    let refusal = |image: &Json| load(image).err().map(|r| r.code);
+    let mut digest = fixture();
+    digest["built_against"]["schema_index"] = json!("0".repeat(64));
+    assert_eq!(refusal(&digest), Some("R_DIGEST"));
+    // The keymap schema counts only while the image carries a keymap value, so dropping it changes the digest.
+    let mut no_keymap = fixture();
+    no_keymap["capsules"].as_object_mut().unwrap().remove("keymaps.default");
+    assert_eq!(refusal(&no_keymap), Some("R_DIGEST"));
+    // A package's setting value has a type the image doesn't carry, so it may hold a keymap: the keymap schema may
+    // then count, though the digest must still be one these schemas give.
+    no_keymap["capsules"]["monitor.damp.gate"]["declaration"]["values"] = json!({"content.probe.zoom": 2});
+    assert_eq!(refusal(&no_keymap), None);
+    no_keymap["built_against"]["schema_index"] = json!("0".repeat(64));
+    assert_eq!(refusal(&no_keymap), Some("R_DIGEST"));
+    for part in ["core", "setting_catalogue"] {
+        let mut other = fixture();
+        other["built_against"][part] = json!(2);
+        assert_eq!(refusal(&other), Some("R_CATALOGUE"));
+    }
+    let mut shape = fixture();
+    shape.as_object_mut().unwrap().remove("programs");
+    assert_eq!(refusal(&shape), Some("R_SHAPE"));
+    assert_eq!(Image::load(b"{").err().map(|r| r.code), Some("R_JSON"));
+    let mut dangling = fixture();
+    dangling["programs"]["monitor.damp"]["wires"][0]["to"]["port"] = json!("c");
+    assert_eq!(refusal(&dangling), Some("R_PROGRAM"));
+    let mut stale = fixture();
+    stale["programs"]["monitor.damp"]["order"][0]["revision"] = json!(2);
+    assert_eq!(refusal(&stale), Some("R_PROGRAM"));
+}
+
+#[test]
+fn unknown_and_error_inputs_carry_through() {
+    let ports = [input("a", dec()), input("b", dec()), output("out", dec())];
+    let add = json!({"name": "math", "fn": "add"});
+    assert_eq!(rule(add.clone(), &ports, &[("a", json!("1"))])["out"]["state"], "unknown");
+    // Ten decimal places is more precision than a decimal holds: the input is an error, and it wins over unknown.
+    assert_eq!(code(&rule(add.clone(), &ports, &[("a", json!("1.0000000001"))])["out"]), "parse_failed");
+    let failed = rule_with(add, &ports, |i| i.value("t.r", "a", Runtime::error("timeout", "slow")).json("t.r", "b", json!("1")));
+    assert_eq!(failed["out"], json!({"state": "error", "code": "timeout", "reason": "slow"}));
+}
+
+#[test]
+fn select_and_fallback_choose_around_unknown_and_error() {
+    let ports = [input("when", boolean()), input("then", dec()), input("else", dec()), output("out", dec())];
+    let select = |when: Option<bool>| {
+        let mut inputs = vec![("then", json!("1")), ("else", json!("2"))];
+        inputs.extend(when.map(|w| ("when", json!(w))));
+        rule(json!({"name": "select"}), &ports, &inputs)["out"].clone()
+    };
+    assert_eq!(select(Some(true)), known(json!("1")));
+    assert_eq!(select(Some(false)), known(json!("2")));
+    assert_eq!(select(None), known(json!("2")), "only a known true takes then");
+    let ports = [input("value", dec()), input("otherwise", dec()), output("out", dec())];
+    let fallback = |value: Option<&str>| {
+        let mut inputs = vec![("otherwise", json!("9"))];
+        inputs.extend(value.map(|v| ("value", json!(v))));
+        rule(json!({"name": "fallback"}), &ports, &inputs)["out"].clone()
+    };
+    assert_eq!(fallback(Some("3")), known(json!("3")));
+    assert_eq!(fallback(None), known(json!("9")));
+    assert_eq!(fallback(Some("three")), known(json!("9")), "an error falls back too");
+}
+
+#[test]
+fn decimals_are_exact_to_nine_places() {
+    let m = |f: &str, a: &str, b: &str| math(f, dec(), json!(a), json!(b));
+    assert_eq!(m("add", "0.1", "0.2"), known(json!("0.3")));
+    assert_eq!(m("sub", "1", "1.000000001"), known(json!("-0.000000001")));
+    assert_eq!(m("mul", "1.5", "1.5"), known(json!("2.25")));
+    assert_eq!(m("mul", "999999999999999999.5", "2"), known(json!("1999999999999999999")));
+    // An inexact product or quotient rounds half to even at the ninth place.
+    assert_eq!(m("mul", "0.000000001", "0.5"), known(json!("0")));
+    assert_eq!(m("mul", "0.000000003", "0.5"), known(json!("0.000000002")));
+    assert_eq!(m("div", "1", "3"), known(json!("0.333333333")));
+    assert_eq!(m("div", "-2", "3"), known(json!("-0.666666667")));
+    assert_eq!(m("min", "2", "-3"), known(json!("-3")));
+    assert_eq!(m("max", "2", "-3"), known(json!("2")));
+    assert_eq!(code(&m("div", "1", "0")), "div_by_zero");
+    assert_eq!(code(&m("add", "999999999999999999999999999", "1")), "overflow");
+    assert_eq!(code(&m("mul", "100000000000000000", "100000000000000000")), "overflow");
+    let bounded = json!({"kind": "decimal", "unit": "percent", "min": "0", "max": "100"});
+    assert_eq!(code(&math("add", bounded, json!("60"), json!("50"))), "refused", "a result outside the out port's range is refused");
+}
+
+#[test]
+fn whole_numbers_and_durations() {
+    let m = |f: &str, a: i64, b: i64| math(f, int(), json!(a), json!(b));
+    assert_eq!(m("add", 2, 3), known(json!(5)));
+    assert_eq!(m("mul", -4, 3), known(json!(-12)));
+    assert_eq!(m("div", 7, 2), known(json!(4)));
+    assert_eq!(m("div", 5, 2), known(json!(2)));
+    assert_eq!(m("div", -7, 2), known(json!(-4)));
+    assert_eq!(code(&m("div", 1, 0)), "div_by_zero");
+    assert_eq!(code(&m("add", 999, 2)), "refused");
+    let ms = json!({"kind": "duration", "min_ms": 0, "max_ms": 86400000});
+    assert_eq!(math("add", ms.clone(), json!(1000), json!(500)), known(json!(1500)));
+    assert_eq!(code(&math("sub", ms, json!(1000), json!(1500))), "refused");
+}
+
+#[test]
+fn units_combine_only_within_one_dimension() {
+    // A host value in another unit is a mismatch the compiler can't see; the port refuses it and math carries that.
+    let ports = [input("a", dec()), input("b", dec()), output("out", dec())];
+    let ratio = Runtime::Known(Value::Decimal { value: Decimal::parse("1").unwrap(), unit: "ratio".into() });
+    let mixed = rule_with(json!({"name": "math", "fn": "add"}), &ports, |i| i.value("t.r", "a", ratio.clone()).json("t.r", "b", json!("1")));
+    assert_eq!(code(&mixed["out"]), "refused");
+    assert!(mixed["out"]["reason"].as_str().unwrap().contains("unit ratio where percent is declared"), "{}", mixed["out"]);
+    let convert = |value: Json, from: Json, to: Json, unit: &str| rule(json!({"name": "convert", "unit": unit}), &[input("value", from), output("out", to)], &[("value", value)])["out"].clone();
+    let ratio = json!({"kind": "decimal", "unit": "ratio"});
+    assert_eq!(convert(json!("50"), dec(), ratio.clone(), "ratio"), known(json!("0.5")));
+    assert_eq!(convert(json!("0.125"), ratio.clone(), dec(), "percent"), known(json!("12.5")));
+    let whole = json!({"kind": "int", "min": 0, "max": 100, "unit": "percent"});
+    assert_eq!(convert(json!("0.25"), ratio.clone(), whole.clone(), "percent"), known(json!(25)));
+    assert_eq!(code(&convert(json!("0.333"), ratio, whole, "percent")), "refused");
+    assert_eq!(code(&convert(json!("5"), json!({"kind": "decimal", "unit": "ms"}), dec(), "percent")), "refused");
+}
+
+#[test]
+fn comparisons_ranges_and_members() {
+    let compare = |cmp: &str, a: &str, b: &str| rule(json!({"name": "compare", "cmp": cmp}), &[input("a", dec()), input("b", dec()), output("out", boolean())], &[("a", json!(a)), ("b", json!(b))])["out"].clone();
+    assert_eq!(compare("eq", "1.50", "1.5"), known(json!(true)));
+    assert_eq!(compare("lt", "1", "2"), known(json!(true)));
+    assert_eq!(compare("le", "2", "2"), known(json!(true)));
+    assert_eq!(compare("gt", "1", "2"), known(json!(false)));
+    assert_eq!(compare("ge", "-1", "-2"), known(json!(true)));
+    let range = |value: &str, hi_inclusive: bool| {
+        rule(
+            json!({"name": "range", "lo_inclusive": true, "hi_inclusive": hi_inclusive}),
+            &[input("value", dec()), input("lo", dec()), input("hi", dec()), output("out", boolean())],
+            &[("value", json!(value)), ("lo", json!("0")), ("hi", json!("10"))],
+        )["out"]
+            .clone()
+    };
+    assert_eq!(range("10", true), known(json!(true)));
+    assert_eq!(range("10", false), known(json!(false)));
+    assert_eq!(range("0", false), known(json!(true)));
+    assert_eq!(range("-0.1", true), known(json!(false)));
+    let token = json!({"kind": "text", "max_bytes": 64, "format": "token"});
+    let member = |v: &str| rule(json!({"name": "member", "values": ["ready", "done"]}), &[input("value", token.clone()), output("out", boolean())], &[("value", json!(v))])["out"].clone();
+    assert_eq!(member("ready"), known(json!(true)));
+    assert_eq!(member("idle"), known(json!(false)));
+}
+
+#[test]
+fn clamp_and_round() {
+    let clamp = |v: &str, lo: &str, hi: &str| {
+        rule(json!({"name": "clamp"}), &[input("value", dec()), input("lo", dec()), input("hi", dec()), output("out", dec())], &[("value", json!(v)), ("lo", json!(lo)), ("hi", json!(hi))])["out"].clone()
+    };
+    assert_eq!(clamp("150", "0", "100"), known(json!("100")));
+    assert_eq!(clamp("-5", "0", "100"), known(json!("0")));
+    assert_eq!(clamp("50", "0", "100"), known(json!("50")));
+    assert_eq!(code(&clamp("50", "10", "0")), "refused");
+    let round = |v: &str, quantum: &str, mode: &str| rule(json!({"name": "round", "quantum": quantum, "mode": mode}), &[input("value", dec()), output("out", dec())], &[("value", json!(v))])["out"].clone();
+    assert_eq!(round("2.5", "1", "half_even"), known(json!("2")));
+    assert_eq!(round("3.5", "1", "half_even"), known(json!("4")));
+    assert_eq!(round("-2.5", "1", "half_even"), known(json!("-2")));
+    assert_eq!(round("-1.5", "1", "floor"), known(json!("-2")));
+    assert_eq!(round("1.01", "1", "ceil"), known(json!("2")));
+    assert_eq!(round("-1.9", "1", "toward_zero"), known(json!("-1")));
+    assert_eq!(round("1.025", "0.05", "half_even"), known(json!("1")));
+    assert_eq!(round("1.075", "0.05", "half_even"), known(json!("1.1")));
+    assert_eq!(code(&round("1", "0", "floor")), "refused");
+}
+
+#[test]
+fn gates_read_only_known_values() {
+    let gate = |name: &str| json!({"name": name});
+    let image = Build::new()
+        .rule("t.yes", json!({"name": "const", "value_type": boolean(), "value": true}), &[output("out", boolean())])
+        .rule("t.no", json!({"name": "const", "value_type": boolean(), "value": false}), &[output("out", boolean())])
+        .rule("t.maybe", json!({"name": "input", "value_type": boolean()}), &[output("out", boolean())])
+        .rule("t.all1", gate("all"), &[many("in", boolean()), output("out", boolean())])
+        .rule("t.all2", gate("all"), &[many("in", boolean()), output("out", boolean())])
+        .rule("t.any1", gate("any"), &[many("in", boolean()), output("out", boolean())])
+        .rule("t.any2", gate("any"), &[many("in", boolean()), output("out", boolean())])
+        .rule("t.not1", gate("not"), &[input("in", boolean()), output("out", boolean())])
+        .rule("t.not2", gate("not"), &[input("in", boolean()), output("out", boolean())])
+        .program(
+            "t.p",
+            &[],
+            &["t.maybe", "t.no", "t.yes", "t.all1", "t.all2", "t.any1", "t.any2", "t.not1", "t.not2"],
+            &[
+                ("t.yes", "out", "t.all1", "in"),
+                ("t.maybe", "out", "t.all1", "in"),
+                ("t.no", "out", "t.all2", "in"),
+                ("t.maybe", "out", "t.all2", "in"),
+                ("t.yes", "out", "t.any1", "in"),
+                ("t.maybe", "out", "t.any1", "in"),
+                ("t.no", "out", "t.any2", "in"),
+                ("t.maybe", "out", "t.any2", "in"),
+                ("t.maybe", "out", "t.not1", "in"),
+                ("t.no", "out", "t.not2", "in"),
+            ],
+            None,
+        )
+        .image();
+    let e = Session::new(&image, "en-GB").evaluate("t.p", &Inputs::new()).unwrap();
+    let out = |id: &str| e.value(id, "out").unwrap().to_json();
+    assert_eq!(out("t.all1")["state"], "unknown");
+    assert_eq!(out("t.all2"), known(json!(false)));
+    assert_eq!(out("t.any1"), known(json!(true)));
+    assert_eq!(out("t.any2")["state"], "unknown");
+    assert_eq!(out("t.not1")["state"], "unknown", "not never turns unknown into a known true");
+    assert_eq!(out("t.not2"), known(json!(true)));
+    assert_eq!(e.wires, 10);
+}
+
+#[test]
+fn stateful_ops_keep_state_between_evaluations() {
+    let count = json!({"kind": "decimal", "unit": "count"});
+    let image = Build::new()
+        .rule("t.latch", json!({"name": "latch"}), &[input("set", boolean()), input("reset", boolean()), output("out", boolean())])
+        .rule("t.sample", json!({"name": "sample"}), &[input("value", dec()), input("take", signal()), output("out", dec())])
+        .rule("t.peak", json!({"name": "peak"}), &[input("value", dec()), input("reset", signal()), output("out", dec())])
+        .rule("t.cache", json!({"name": "cache", "max_age_ms": 1000}), &[input("value", dec()), output("out", dec())])
+        .rule("t.window", json!({"name": "count_in_window", "window_ms": 1000}), &[input("in", signal()), output("out", count)])
+        .rule("t.clock", json!({"name": "clock"}), &[output("out", json!({"kind": "timestamp"}))])
+        .program("t.p", &[], &["t.cache", "t.clock", "t.latch", "t.peak", "t.sample", "t.window"], &[], None)
+        .image();
+    let fire = Runtime::Known(Value::Signal);
+    let mut session = Session::new(&image, "en-GB");
+    let mut step = |inputs: Inputs| {
+        let e = session.evaluate("t.p", &inputs).unwrap();
+        ["t.latch", "t.sample", "t.peak", "t.cache", "t.window", "t.clock"].map(|id| e.value(id, "out").unwrap().to_json())
+    };
+    let first = step(Inputs::new().at(0).json("t.latch", "set", json!(true)).json("t.sample", "value", json!("1")).value("t.sample", "take", fire.clone()).json("t.peak", "value", json!("5")).json("t.cache", "value", json!("7")).value("t.window", "in", fire.clone()));
+    assert_eq!(first, [known(json!(true)), known(json!("1")), known(json!("5")), known(json!("7")), known(json!("1")), known(json!(0))]);
+    let second = step(Inputs::new().at(500).json("t.latch", "set", json!(false)).json("t.sample", "value", json!("2")).json("t.peak", "value", json!("3")).value("t.window", "in", fire.clone()));
+    assert_eq!(second, [known(json!(true)), known(json!("1")), known(json!("5")), known(json!("7")), known(json!("2")), known(json!(500))]);
+    let third = step(Inputs::new().at(1200).json("t.latch", "reset", json!(true)).json("t.peak", "value", json!("2")).value("t.peak", "reset", fire));
+    assert_eq!(&third[..2], [known(json!(false)), known(json!("1"))]);
+    assert_eq!(third[2], known(json!("2")));
+    assert_eq!(third[3]["state"], "unknown", "the cached value is older than max_age_ms");
+    assert_eq!(third[4], known(json!("1")));
+    let unclocked = step(Inputs::new());
+    assert_eq!(unclocked[5]["state"], "unknown", "no clock is read without the run's recorded time");
+}
+
+#[test]
+fn records_optionals_and_unions() {
+    let date = json!({"kind": "date"});
+    let record = json!({"kind": "object", "fields": {"reading": dec(), "note": date}, "required": ["reading"]});
+    let get = |field: &str, v: Json, out: Json| rule(json!({"name": "record_get", "value_type": record, "field": field}), &[input("record", record.clone()), output("out", out)], &[("record", v)])["out"].clone();
+    assert_eq!(get("reading", json!({"note": "2026-10-28", "reading": "70"}), dec()), known(json!("70")));
+    let optional_date = json!({"kind": "optional", "of": {"kind": "date"}});
+    assert_eq!(get("note", json!({"reading": "70"}), optional_date.clone()), known(json!(null)));
+    assert_eq!(get("note", json!({"reading": "70", "note": "2026-10-28"}), optional_date), known(json!("2026-10-28")));
+    let flag = json!({"kind": "object", "fields": {"out": boolean()}, "required": ["out"]});
+    let made = rule(json!({"name": "record_make", "value_type": flag, "field_ports": {"out": "value"}}), &[input("value", boolean()), output("out", flag.clone())], &[("value", json!(true))]);
+    assert_eq!(made["out"], known(json!({"out": true})));
+    let maybe = json!({"kind": "optional", "of": dec()});
+    let wrap = rule(json!({"name": "optional_make", "value_type": maybe}), &[input("value", dec()), output("out", maybe.clone())], &[("value", json!("4"))]);
+    assert_eq!(wrap["out"], known(json!("4")));
+    let read = |v: Json| rule(json!({"name": "optional_read", "value_type": maybe}), &[input("value", maybe.clone()), input("fallback", dec()), output("present", boolean()), output("out", dec())], &[("value", v), ("fallback", json!("0"))]);
+    assert_eq!(read(json!("4")), BTreeMap::from([("out".into(), known(json!("4"))), ("present".into(), known(json!(true)))]));
+    assert_eq!(read(json!(null)), BTreeMap::from([("out".into(), known(json!("0"))), ("present".into(), known(json!(false)))]));
+    let union = json!({"kind": "union", "cases": {"reading": dec(), "ready": boolean()}});
+    let make = rule(json!({"name": "union_make", "value_type": union, "case": "reading"}), &[input("value", dec()), output("out", union.clone())], &[("value", json!("3"))]);
+    assert_eq!(make["out"], known(json!({"case": "reading", "value": "3"})));
+    let union_read = |v: Json| rule(json!({"name": "union_read", "value_type": union, "case": "reading"}), &[input("value", union.clone()), output("matched", boolean()), output("out", json!({"kind": "optional", "of": dec()}))], &[("value", v)]);
+    assert_eq!(union_read(json!({"case": "reading", "value": "3"}))["out"], known(json!("3")));
+    let other = union_read(json!({"value": true, "case": "ready"}));
+    assert_eq!((other["matched"].clone(), other["out"].clone()), (known(json!(false)), known(json!(null))));
+}
+
+#[test]
+fn intervals_keep_their_bounds() {
+    let span = json!({"kind": "interval", "of": {"kind": "decimal", "unit": "percent", "min": "-100", "max": "100"}, "with_best": true});
+    let inner = span["of"].clone();
+    let make = |inputs: &[(&str, Json)], lo_inclusive: bool| {
+        rule(
+            json!({"name": "interval_make", "value_type": span, "lo_inclusive": lo_inclusive}),
+            &[input("lo", inner.clone()), input("hi", inner.clone()), input("best", inner.clone()), output("out", span.clone())],
+            inputs,
+        )["out"]
+            .clone()
+    };
+    assert_eq!(make(&[("lo", json!("1")), ("hi", json!("3")), ("best", json!("2"))], true), known(json!({"lo": "1", "hi": "3", "best": "2"})));
+    assert_eq!(make(&[("hi", json!("3"))], false), known(json!({"hi": "3", "lo_inclusive": false})), "a missing bound is an open end");
+    assert_eq!(code(&make(&[("lo", json!("3")), ("hi", json!("1"))], true)), "refused");
+    assert_eq!(code(&make(&[("lo", json!("1")), ("hi", json!("3")), ("best", json!("5"))], true)), "refused");
+    let read = rule(
+        json!({"name": "interval_read", "value_type": span}),
+        &[input("value", span.clone()), output("lo", json!({"kind": "optional", "of": inner})), output("hi", json!({"kind": "optional", "of": inner})), output("best", json!({"kind": "optional", "of": inner})), output("lo_inclusive", boolean()), output("hi_inclusive", boolean())],
+        &[("value", json!({"lo": "1", "best": "2", "hi_inclusive": false}))],
+    );
+    assert_eq!(read["lo"], known(json!("1")));
+    assert_eq!(read["hi"], known(json!(null)));
+    assert_eq!(read["best"], known(json!("2")));
+    assert_eq!((read["lo_inclusive"].clone(), read["hi_inclusive"].clone()), (known(json!(true)), known(json!(false))));
+    let combine = |f: &str, a: Json, b: Json| rule(json!({"name": "interval_math", "value_type": span, "fn": f}), &[input("a", span.clone()), input("b", span.clone()), output("out", span.clone())], &[("a", a), ("b", b)])["out"].clone();
+    let (a, b) = (json!({"lo": "1", "hi": "3", "best": "2"}), json!({"lo": "10", "hi": "20", "hi_inclusive": false}));
+    assert_eq!(combine("add", a.clone(), b.clone()), known(json!({"lo": "11", "hi": "23", "hi_inclusive": false})));
+    assert_eq!(combine("sub", a.clone(), b.clone()), known(json!({"lo": "-19", "hi": "-7", "lo_inclusive": false})));
+    assert_eq!(combine("min", a.clone(), json!({"lo": "2"})), known(json!({"lo": "1", "hi": "3"})));
+    assert_eq!(combine("max", a.clone(), json!({"hi": "2"})), known(json!({"lo": "1", "hi": "3"})));
+    assert_eq!(combine("add", a.clone(), json!({"lo": "1", "best": "5"})), known(json!({"lo": "2", "best": "7"})));
+    assert_eq!(code(&combine("add", json!({"hi": "90"}), json!({"hi": "60"}))), "refused", "100 is the inner type's maximum");
+    let contains = |i: Json, v: &str| rule(json!({"name": "interval_contains", "value_type": span}), &[input("interval", span.clone()), input("value", inner.clone()), output("out", boolean())], &[("interval", i), ("value", json!(v))])["out"].clone();
+    assert_eq!(contains(json!({"lo": "1", "hi": "3", "hi_inclusive": false}), "3"), known(json!(false)));
+    assert_eq!(contains(json!({"lo": "1", "hi": "3"}), "1"), known(json!(true)));
+    assert_eq!(contains(json!({"lo": "1"}), "99"), known(json!(true)));
+}
+
+#[test]
+fn dates_and_times() {
+    let (date, zone) = (json!({"kind": "date"}), json!({"kind": "zone"}));
+    let days = json!({"kind": "int", "min": -100000, "max": 100000, "unit": "count"});
+    let add_days = |d: &str, n: i64| rule(json!({"name": "date_add"}), &[input("date", date.clone()), input("days", days.clone()), input("zone", zone.clone()), output("out", date.clone())], &[("date", json!(d)), ("days", json!(n)), ("zone", json!("Europe/London"))])["out"].clone();
+    assert_eq!(add_days("2024-02-28", 1), known(json!("2024-02-29")));
+    assert_eq!(add_days("2023-02-28", 1), known(json!("2023-03-01")));
+    assert_eq!(add_days("2024-03-01", -366), known(json!("2023-03-01")));
+    assert_eq!(code(&add_days("9999-12-31", 1)), "overflow");
+    assert_eq!(code(&add_days("2023-02-29", 1)), "parse_failed");
+    let (stamp, ms) = (json!({"kind": "timestamp"}), json!({"kind": "duration", "min_ms": 0, "max_ms": 86400000}));
+    let shift = |f: &str, at: i64, d: i64| rule(json!({"name": "time_add", "fn": f}), &[input("at", stamp.clone()), input("duration", ms.clone()), input("zone", zone.clone()), output("out", stamp.clone())], &[("at", json!(at)), ("duration", json!(d)), ("zone", json!("UTC"))])["out"].clone();
+    assert_eq!(shift("add", 1000, 500), known(json!(1500)));
+    assert_eq!(code(&shift("sub", 1000, 1500)), "refused");
+    let clock = json!({"kind": "time_of_day"});
+    let at = |d: &str, t: i64, z: &str| rule(json!({"name": "time_at"}), &[input("date", date.clone()), input("time", clock.clone()), input("zone", zone.clone()), output("out", stamp.clone())], &[("date", json!(d)), ("time", json!(t)), ("zone", json!(z))])["out"].clone();
+    assert_eq!(at("2024-02-29", 3_600_000, "UTC"), known(json!(1_709_168_400_000i64)));
+    assert_eq!(at("2024-02-29", 3_600_000, "Etc/GMT-1"), known(json!(1_709_164_800_000i64)));
+    assert_eq!(code(&at("2024-02-29", 0, "Europe/London")), "refused", "the image pins no rules for this zone yet");
+    let parts = |t: i64, z: &str| rule(json!({"name": "time_parts"}), &[input("at", stamp.clone()), input("zone", zone.clone()), output("date", date.clone()), output("time", clock.clone())], &[("at", json!(t)), ("zone", json!(z))]);
+    assert_eq!(parts(1_709_168_400_000, "UTC"), BTreeMap::from([("date".into(), known(json!("2024-02-29"))), ("time".into(), known(json!(3_600_000)))]));
+    assert_eq!(parts(1_709_168_400_000, "Etc/GMT+5"), BTreeMap::from([("date".into(), known(json!("2024-02-28"))), ("time".into(), known(json!(72_000_000)))]));
+}
+
+#[test]
+fn format_and_sort() {
+    let args = json!({"kind": "object", "fields": {"reading": dec(), "note": {"kind": "date"}}, "required": ["reading"]});
+    let text = json!({"kind": "text", "max_bytes": 16384, "format": "plain"});
+    let format = |key: &str, v: Json| {
+        let image = Build::new()
+            .text("t.reading", "Reading: {reading} on {note}")
+            .rule("t.r", json!({"name": "format", "value_type": args, "text_key": key}), &[input("args", args.clone()), output("out", text.clone())])
+            .program("t.p", &[], &["t.r"], &[], None)
+            .image();
+        Session::new(&image, "en-GB").evaluate("t.p", &Inputs::new().json("t.r", "args", v)).unwrap().value("t.r", "out").unwrap().to_json()
+    };
+    assert_eq!(format("t.reading", json!({"reading": "70.5", "note": "2026-10-28"})), known(json!("Reading: 70.5 on 2026-10-28")));
+    assert_eq!(format("t.reading", json!({"reading": "70"})), known(json!("Reading: 70 on ")));
+    assert_eq!(code(&format("t.missing", json!({"reading": "70"}))), "refused");
+    let items = list_of(dec());
+    let sort = |order: &str| rule(json!({"name": "sort", "value_type": items, "order": order}), &[input("items", items.clone()), output("out", items.clone())], &[("items", json!(["3", "1", "2", "1.0"]))])["out"].clone();
+    assert_eq!(sort("asc"), known(json!(["1", "1", "2", "3"])));
+    assert_eq!(sort("desc"), known(json!(["3", "2", "1", "1"])));
+}
+
+/// Component programs for the list ops and use: double, sum, big (above ten) and size (high or low).
+fn components() -> Build {
+    let token = json!({"kind": "text", "max_bytes": 64, "format": "token"});
+    let pick = |id: &str, word: &str| (id.to_string(), json!({"name": "const", "value_type": token, "value": word}));
+    let (hi, lo) = (pick("t.high", "high"), pick("t.low", "low"));
+    Build::new()
+        .rule("t.two", json!({"name": "const", "value_type": dec(), "value": "2"}), &[output("out", dec())])
+        .rule("t.ten", json!({"name": "const", "value_type": dec(), "value": "10"}), &[output("out", dec())])
+        .rule("t.mul", json!({"name": "math", "fn": "mul"}), &[input("a", dec()), input("b", dec()), output("out", dec())])
+        .rule("t.add", json!({"name": "math", "fn": "add"}), &[input("a", dec()), input("b", dec()), output("out", dec())])
+        .rule("t.gt", json!({"name": "compare", "cmp": "gt"}), &[input("a", dec()), input("b", dec()), output("out", boolean())])
+        .rule("t.gt2", json!({"name": "compare", "cmp": "gt"}), &[input("a", dec()), input("b", dec()), output("out", boolean())])
+        .rule(&hi.0, hi.1, &[output("out", token.clone())])
+        .rule(&lo.0, lo.1, &[output("out", token.clone())])
+        .rule("t.choose", json!({"name": "select"}), &[input("when", boolean()), input("then", token.clone()), input("else", token.clone()), output("out", token.clone())])
+        .program("t.double", &[input("item", dec()), output("out", dec())], &["t.two", "t.mul"], &[("t.double", "item", "t.mul", "a"), ("t.two", "out", "t.mul", "b"), ("t.mul", "out", "t.double", "out")], None)
+        .program("t.sum", &[input("item", dec()), input("accumulator", dec()), output("out", dec())], &["t.add"], &[("t.sum", "item", "t.add", "a"), ("t.sum", "accumulator", "t.add", "b"), ("t.add", "out", "t.sum", "out")], None)
+        .program("t.big", &[input("item", dec()), output("out", boolean())], &["t.ten", "t.gt"], &[("t.big", "item", "t.gt", "a"), ("t.ten", "out", "t.gt", "b"), ("t.gt", "out", "t.big", "out")], None)
+        .program(
+            "t.size",
+            &[input("item", dec()), output("out", token.clone())],
+            &["t.high", "t.low", "t.ten", "t.gt2", "t.choose"],
+            &[("t.size", "item", "t.gt2", "a"), ("t.ten", "out", "t.gt2", "b"), ("t.gt2", "out", "t.choose", "when"), ("t.high", "out", "t.choose", "then"), ("t.low", "out", "t.choose", "else"), ("t.choose", "out", "t.size", "out")],
+            None,
+        )
+}
+
+#[test]
+fn components_run_through_use_and_the_list_ops() {
+    let items = list_of(dec());
+    let groups = json!({"kind": "map", "value": items, "max_entries": 8});
+    let errors = [output("error_code", json!({"kind": "text", "max_bytes": 64, "format": "token"})), output("error_reason", json!({"kind": "text", "max_bytes": 200, "format": "plain"}))];
+    let image = components()
+        .rule("t.map", json!({"name": "map", "value_type": items, "component": "t.double", "revision": 1}), &[input("items", items.clone()), output("out", items.clone())])
+        .rule("t.filter", json!({"name": "filter", "value_type": items, "component": "t.big", "revision": 1}), &[input("items", items.clone()), output("out", items.clone())])
+        .rule("t.reduce", json!({"name": "reduce", "value_type": items, "component": "t.sum", "revision": 1, "result_type": dec()}), &[input("items", items.clone()), input("initial", dec()), output("out", dec())])
+        .rule("t.group", json!({"name": "group", "value_type": items, "component": "t.size", "revision": 1}), &[input("items", items.clone()), output("out", groups)])
+        .rule("t.use", json!({"name": "use", "component": "t.double", "revision": 1}), &[input("item", dec()), output("out", dec()), errors[0].clone(), errors[1].clone()])
+        .rule("t.each", json!({"name": "use", "component": "t.double", "revision": 1, "each": true, "max_items": 8}), &[input("item", items.clone()), output("out", items.clone()), errors[0].clone(), errors[1].clone()])
+        .program("t.p", &[], &["t.each", "t.filter", "t.group", "t.map", "t.reduce", "t.use"], &[], None)
+        .image();
+    let list = json!(["1", "5", "20"]);
+    let inputs = ["t.map", "t.filter", "t.reduce", "t.group"].iter().fold(Inputs::new(), |i, id| i.json(id, "items", list.clone()));
+    let inputs = inputs.json("t.reduce", "initial", json!("0")).json("t.use", "item", json!("4")).json("t.each", "item", json!(["1", "2"]));
+    let e = Session::new(&image, "en-GB").evaluate("t.p", &inputs).unwrap();
+    let out = |id: &str| e.value(id, "out").unwrap().to_json();
+    assert_eq!(out("t.map"), known(json!(["2", "10", "40"])));
+    assert_eq!(out("t.filter"), known(json!(["20"])));
+    assert_eq!(out("t.reduce"), known(json!("26")));
+    assert_eq!(out("t.group"), known(json!({"high": ["20"], "low": ["1", "5"]})));
+    assert_eq!(out("t.use"), known(json!("8")));
+    assert_eq!(e.value("t.use", "error_code").unwrap().to_json()["state"], "unknown");
+    assert_eq!(out("t.each"), known(json!(["2", "4"])));
+    // 6 top nodes; double runs 3+1+2 times, big 3, sum 3 and size 3 times.
+    assert_eq!(e.nodes, 6 + 6 * 2 + 3 * 2 + 3 + 3 * 5);
+}
+
+#[test]
+fn a_fail_rule_ends_the_run_with_its_code() {
+    let token = json!({"kind": "text", "max_bytes": 64, "format": "token"});
+    let image = Build::new()
+        .text("t.why", "Not today")
+        .rule("t.fail", json!({"name": "fail", "code": "refused", "reason_key": "t.why"}), &[output("error_code", token), output("error_reason", json!({"kind": "text", "max_bytes": 200, "format": "plain"}))])
+        .rule("t.after", json!({"name": "const", "value_type": boolean(), "value": true}), &[output("out", boolean())])
+        .program("t.p", &[output("ok", boolean())], &["t.fail", "t.after"], &[("t.after", "out", "t.p", "ok")], Some(("t.after", "out")))
+        .image();
+    let e = Session::new(&image, "en-GB").evaluate("t.p", &Inputs::new()).unwrap();
+    let failure = Runtime::error("refused", "Not today");
+    assert_eq!(e.failure, Some(failure.clone()));
+    assert_eq!(e.verdict, Some(failure.clone()));
+    assert_eq!(e.outputs["ok"], failure);
+    assert_eq!(e.value("t.fail", "error_code"), Some(&Runtime::Known(Value::Text("refused".into()))));
+    assert!(e.value("t.after", "out").is_none(), "nothing after a fail rule runs");
+}
+
+#[test]
+fn data_variables_state_secrets_and_emits() {
+    let secret = json!({"kind": "secret", "purpose": "api_key"});
+    let mut build = Build::new()
+        .rule("t.clock", json!({"name": "clock"}), &[output("out", json!({"kind": "timestamp"}))])
+        .rule("t.off", json!({"name": "disabled"}), &[output("out", dec())])
+        .rule("t.given", json!({"name": "input", "value_type": dec()}), &[output("out", dec())])
+        .rule("t.level", json!({"name": "variable", "value_type": dec(), "value": "5", "lifetime": "session", "audience": "local"}), &[output("value", dec())])
+        .rule("t.read", json!({"name": "state_get", "capsule": "t.holder", "field": "level"}), &[output("out", dec())])
+        .rule("t.key", json!({"name": "secret", "value_type": secret, "handle": "keys.api", "users": [{"kind": "system", "id": "capsuleer"}], "effects": ["net.call"]}), &[output("out", secret.clone())])
+        .rule("t.peek", json!({"name": "compare", "cmp": "eq"}), &[input("a", secret.clone()), input("b", secret.clone()), output("out", boolean())])
+        .rule("t.emit", json!({"name": "emit", "event": "t.ready", "needs_approval": false}), &[many("when", boolean())])
+        .rule("t.holder", json!({"name": "const", "value_type": dec(), "value": "0"}), &[output("out", dec())]);
+    build.0["capsules"]["t.holder"]["declaration"]["state_fields"] = json!({"level": {"value_type": dec(), "default": "1", "lifetime": "session", "audience": "local"}});
+    let image = build
+        .program("t.p", &[], &["t.clock", "t.emit", "t.given", "t.key", "t.level", "t.off", "t.read", "t.peek"], &[("t.key", "out", "t.peek", "a"), ("t.key", "out", "t.peek", "b")], None)
+        .image();
+    let mut session = Session::new(&image, "en-GB");
+    let e = session.evaluate("t.p", &Inputs::new().at(1_000).json("t.given", "out", json!("3")).json("t.emit", "when", json!(true))).unwrap();
+    let out = |e: &capsule_runtime::Evaluation, id: &str, port: &str| e.value(id, port).unwrap().to_json();
+    assert_eq!(out(&e, "t.clock", "out"), known(json!(1000)));
+    assert_eq!(out(&e, "t.off", "out")["state"], "unknown");
+    assert_eq!(out(&e, "t.given", "out"), known(json!("3")));
+    assert_eq!(out(&e, "t.level", "value"), known(json!("5")));
+    assert_eq!(out(&e, "t.read", "out"), known(json!("1")));
+    assert_eq!(out(&e, "t.key", "out"), known(json!({"secret": {"capsule": "t.key", "revision": 1}})));
+    assert_eq!(code(&out(&e, "t.peek", "out")), "refused", "no op reads a secret");
+    assert_eq!(e.emits.len(), 1);
+    assert_eq!(e.emits[0].event, "t.ready");
+    let later = session.evaluate("t.p", &Inputs::new().json("t.level", "value", json!("6")).state("t.holder", "level", json!("2"))).unwrap();
+    assert_eq!(out(&later, "t.given", "out")["state"], "unknown");
+    assert_eq!(out(&later, "t.level", "value"), known(json!("6")));
+    assert_eq!(out(&later, "t.read", "out"), known(json!("2")));
+    assert!(later.emits.is_empty());
+}
+
+#[test]
+fn settings_resolve_through_their_ordered_layers() {
+    let image = load(&fixture()).unwrap();
+    let none = Inputs::new();
+    let resolved = |inputs: &Inputs, capsule: &str, id: &str| image.setting(capsule, id, inputs).unwrap();
+    let value = |v: Json, layer: &'static str| Resolved::Value { value: v, layer };
+    assert_eq!(resolved(&none, "menus.default", "appearance.show_title"), value(json!(false), "type_default"));
+    let personal = Inputs::new().stored("personal", "menus.default", "appearance.show_title", json!(true));
+    assert_eq!(resolved(&personal, "menus.default", "appearance.show_title"), value(json!(true), "personal"));
+    let both = personal.clone().stored("override", "menus.default", "appearance.show_title", json!(false));
+    assert_eq!(resolved(&both, "menus.default", "appearance.show_title"), value(json!(false), "global_override"));
+    assert_eq!(resolved(&none, "monitor.damp.gate", "behaviour.closed"), Resolved::Off);
+    // A setting the image doesn't list resolves from the shipped catalogue and the stores its scopes allow.
+    assert_eq!(resolved(&none, "menus.default", "placement.display"), value(json!("full"), "catalogue_default"));
+    let shared = Inputs::new().stored("shared", "menus.default", "placement.display", json!("compact"));
+    assert_eq!(resolved(&shared, "menus.default", "placement.display"), value(json!("compact"), "shared"));
+    let system = Inputs::new().stored("system", "menus.default", "placement.display", json!("icon"));
+    assert_eq!(resolved(&system, "menus.default", "placement.display"), value(json!("full"), "catalogue_default"), "its scopes allow no system store");
+    let bad = Inputs::new().stored("shared", "menus.default", "placement.display", json!("huge"));
+    assert_eq!(image.setting("menus.default", "placement.display", &bad).err().map(|r| r.code), Some("R_SETTING"));
+    assert_eq!(image.setting("menus.default", "no.such", &none).err().map(|r| r.code), Some("R_SETTING"));
+}
+
+#[test]
+fn the_same_image_and_inputs_give_the_same_values() {
+    let items = list_of(dec());
+    let build = || {
+        components()
+            .rule("t.map", json!({"name": "map", "value_type": items, "component": "t.double", "revision": 1}), &[input("items", items.clone()), output("out", items.clone())])
+            .rule("t.div", json!({"name": "math", "fn": "div"}), &[input("a", dec()), input("b", dec()), output("out", dec())])
+            .program("t.p", &[], &["t.div", "t.map"], &[], None)
+            .image()
+    };
+    let inputs = Inputs::new().at(5).json("t.map", "items", json!(["0.1", "0.7"])).json("t.div", "a", json!("2")).json("t.div", "b", json!("7"));
+    let runs: Vec<String> = (0..2).map(|_| serde_json::to_string(&Session::new(&build(), "en-GB").evaluate("t.p", &inputs).unwrap().to_json()).unwrap()).collect();
+    assert_eq!(runs[0], runs[1]);
+    assert!(runs[0].contains(r#""0.285714286""#), "{}", runs[0]);
+}

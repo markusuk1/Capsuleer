@@ -10,6 +10,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "capsule-runtime"
+version = "0.1.0"
+dependencies = [
+ "capsule-compiler",
+ "capsule-types",
+ "serde_json",
+]
+
+[[package]]
 name = "capsule-types"
 version = "0.1.0"
 dependencies = [

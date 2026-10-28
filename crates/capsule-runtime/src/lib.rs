@@ -1,0 +1,662 @@
+// trace: BRN-0007 BRN-0008 BRN-0009 BRN-0010 BRN-0011 BRN-0012 BRN-0013 BRN-0015 BRN-0016 BRN-0019 BRN-0020 BRN-0021 BRN-0022 BRN-0023 BRN-0024 BRN-0025 BRN-0027 BRN-0028 BRN-0030 BRN-0038 BRN-0039 REQ-0008 REQ-0009 REQ-0010 REQ-0015 REQ-0024 REQ-0037 REQ-0038 REQ-0039 REQ-0040 REQ-0041 ARC-0013 IMP-0011
+//! The logic runtime, stage one (ARC-0013): reads an app image - its only input - and evaluates its programs.
+//!
+//! [`Image::load`] refuses an image that isn't the app-image shape, was built against another core or setting
+//! catalogue, or whose schema-index digest differs from the one this runtime works out from the schemas it ships.
+//! [`Session::evaluate`] runs one program's nodes in the image's evaluation order, wire by wire. Every value is
+//! known, unknown or an error ([`Runtime`]); host data reaches a program through [`Inputs`] - bound ports, the
+//! program's interface inputs, stored setting layers, state fields and the run's recorded time - and is checked
+//! against the port's declared type. Nothing reads a clock, randomness or a float, so the same image and inputs give
+//! the same values everywhere; it runs on the CPU only (decision gpu_use).
+//!
+//! Left for later stages: scripts, triggers, effects, budgets (a program's max_effects included) and traces; the
+//! timer and cycle ops, which fire from the run queue on the recorded clock; and zone rules beyond UTC and fixed
+//! Etc/GMT offsets, which the image doesn't pin yet.
+mod digest;
+mod ops;
+mod time;
+pub mod value;
+
+use ops::{Ctx, Effects, Ins, Node, Outs, State};
+use serde_json::{json, Value as Json};
+use std::collections::BTreeMap;
+pub use value::{Date, Decimal, Interval, Rounding, Runtime, Value};
+
+/// The catalogues this runtime ships; an image must be built against the same versions.
+const CORE: &str = include_str!("../../../capsuleer-schemas/catalogue/core.json");
+const SETTINGS: &str = include_str!("../../../capsuleer-schemas/catalogue/settings.json");
+const LAYERS: [&str; 6] = ["catalogue_default", "type_default", "own", "shared", "personal", "global_override"];
+
+/// Why an image, a program or a setting was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub message: String,
+}
+impl Refusal {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+}
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+impl std::error::Error for Refusal {}
+
+/// A resolved port of a capsule.
+#[derive(Clone, Debug)]
+pub struct Port {
+    pub name: String,
+    pub input: bool,
+    pub value_type: Json,
+    pub required: bool,
+    pub many: bool,
+}
+struct Capsule {
+    revision: i64,
+    /// The effective op: the capsule's own logic op, else its type's (one rule, as the compiler's).
+    op: Json,
+    ports: Vec<Port>,
+    /// Port name to (source kind, ref).
+    bindings: BTreeMap<String, (String, String)>,
+}
+type PortKey = (String, String);
+struct Wire {
+    from: PortKey,
+    to: PortKey,
+}
+struct Program {
+    order: Vec<String>,
+    wires: Vec<Wire>,
+    verdict: Option<PortKey>,
+}
+
+/// A loaded, checked app image.
+pub struct Image {
+    json: Json,
+    capsules: BTreeMap<String, Capsule>,
+    programs: BTreeMap<String, Program>,
+    /// Core units: id to (dimension, scale).
+    pub(crate) units: BTreeMap<String, (String, Decimal)>,
+    /// Shipped setting definitions by id.
+    settings: BTreeMap<String, Json>,
+}
+
+fn s(v: &Json) -> &str {
+    v.as_str().unwrap_or("")
+}
+fn list(v: &Json) -> &[Json] {
+    v.as_array().map(Vec::as_slice).unwrap_or(&[])
+}
+fn entries(v: &Json) -> impl Iterator<Item = (&String, &Json)> {
+    v.as_object().into_iter().flat_map(|m| m.iter())
+}
+fn pin(v: &Json) -> PortKey {
+    (s(&v["capsule"]).into(), s(&v["port"]).into())
+}
+
+impl Image {
+    pub fn load(bytes: &[u8]) -> Result<Self, Refusal> {
+        let json: Json = serde_json::from_slice(bytes).map_err(|e| Refusal::new("R_JSON", e.to_string()))?;
+        serde_json::from_slice::<capsule_types::app_image::AppImage>(bytes).map_err(|e| Refusal::new("R_SHAPE", format!("not an app image: {e}")))?;
+        let core: Json = serde_json::from_str(CORE).expect("the shipped core catalogue is JSON");
+        let catalogue: Json = serde_json::from_str(SETTINGS).expect("the shipped setting catalogue is JSON");
+        let built = &json["built_against"];
+        for (part, ours) in [("core", &core), ("setting_catalogue", &catalogue)] {
+            if built[part] != ours["version"] {
+                return Err(Refusal::new("R_CATALOGUE", format!("built against {part} version {}, but this runtime ships version {}", built[part], ours["version"])));
+            }
+        }
+        let settings: BTreeMap<String, Json> = list(&catalogue["settings"]).iter().map(|d| (s(&d["id"]).to_string(), d.clone())).collect();
+        let types = settings.iter().map(|(id, d)| (id.clone(), d["value_type"].clone())).collect();
+        let ours = digest::expected(&json, &types).map_err(|e| Refusal::new("R_DIGEST", e))?;
+        if !ours.iter().any(|d| d == s(&built["schema_index"])) {
+            return Err(Refusal::new("R_DIGEST", format!("schema index {} differs from this runtime's {}", s(&built["schema_index"]), ours.join(" or "))));
+        }
+        let mut units = BTreeMap::new();
+        for u in list(&core["units"]) {
+            let scale = Decimal::parse(s(&u["scale"])).ok_or_else(|| Refusal::new("R_CATALOGUE", "a shipped unit has no exact scale"))?;
+            units.insert(s(&u["id"]).to_string(), (s(&u["dimension"]).to_string(), scale));
+        }
+        let op_names: Vec<&str> = list(&core["ops"]).iter().map(|o| s(&o["name"])).collect();
+        let mut capsules = BTreeMap::new();
+        for (id, c) in entries(&json["capsules"]) {
+            let d = &c["declaration"];
+            let op = if d["logic"]["op"].is_object() {
+                d["logic"]["op"].clone()
+            } else {
+                list(&core["types"]).iter().find(|t| t["id"] == d["type"]["id"]).and_then(|t| t["logic"]["op"].as_str()).map_or(Json::Null, |name| json!({"name": name}))
+            };
+            if !op.is_null() && !op_names.contains(&s(&op["name"])) {
+                return Err(Refusal::new("R_OP", format!("{id} runs op {}, which the shipped core catalogue doesn't list", op["name"])));
+            }
+            let ports = list(&c["ports"])
+                .iter()
+                .map(|p| Port { name: s(&p["name"]).into(), input: p["direction"] == "in", value_type: p["value_type"].clone(), required: p["required"] == true, many: p["many"] == true })
+                .collect();
+            let bindings = list(&d["bindings"]).iter().map(|b| (s(&b["port"]).to_string(), (s(&b["source"]["kind"]).to_string(), s(&b["source"]["ref"]).to_string()))).collect();
+            capsules.insert(id.clone(), Capsule { revision: d["revision"].as_i64().unwrap_or(0), op, ports, bindings });
+        }
+        let mut programs = BTreeMap::new();
+        for (id, p) in entries(&json["programs"]) {
+            let bad = |m: String| Refusal::new("R_PROGRAM", format!("program {id}: {m}"));
+            let own = capsules.get(id).ok_or_else(|| bad("has no capsule entry".into()))?;
+            let mut order = vec![];
+            for n in list(&p["order"]) {
+                let node = s(&n["capsule"]);
+                if capsules.get(node).map(|c| c.revision) != n["revision"].as_i64() {
+                    return Err(bad(format!("orders {node} at revision {}, which the image doesn't hold", n["revision"])));
+                }
+                order.push(node.to_string());
+            }
+            // A wire leaves an output of a node (or an interface input) and enters an input of a node (or an
+            // interface output); the verdict is an output. Each end must name a port the image resolved.
+            let end = |v: &Json, node_input: bool, interface_input: bool| -> Result<PortKey, Refusal> {
+                let key = pin(v);
+                let interface = key.0 == *id;
+                let c = if interface { own } else { capsules.get(&key.0).ok_or_else(|| bad(format!("wires {} that isn't in the image", key.0)))? };
+                let input = if interface { interface_input } else { node_input };
+                if !interface && !order.contains(&key.0) {
+                    return Err(bad(format!("wires {}, which isn't in its order", key.0)));
+                }
+                if !c.ports.iter().any(|p| p.name == key.1 && p.input == input) {
+                    return Err(bad(format!("{}.{} isn't a resolved {} port", key.0, key.1, if input { "input" } else { "output" })));
+                }
+                Ok(key)
+            };
+            let wires = list(&p["wires"]).iter().map(|w| Ok(Wire { from: end(&w["from"], false, true)?, to: end(&w["to"], true, false)? })).collect::<Result<Vec<_>, Refusal>>()?;
+            let verdict = if p["verdict"].is_object() { Some(end(&p["verdict"], false, false)?) } else { None };
+            programs.insert(id.clone(), Program { order, wires, verdict });
+        }
+        Ok(Self { json, capsules, programs, units, settings })
+    }
+
+    pub fn programs(&self) -> impl Iterator<Item = &str> {
+        self.programs.keys().map(String::as_str)
+    }
+    pub fn capsules(&self) -> impl Iterator<Item = &str> {
+        self.capsules.keys().map(String::as_str)
+    }
+    /// How many wires a program has.
+    pub fn wire_count(&self, program: &str) -> usize {
+        self.programs.get(program).map_or(0, |p| p.wires.len())
+    }
+    /// The settings the image lists for a capsule: those its type turns off, locks or hides, or that have a value.
+    pub fn listed_settings(&self, capsule: &str) -> Vec<&str> {
+        entries(&self.json["capsules"][capsule]["settings"]).map(|(k, _)| k.as_str()).collect()
+    }
+    /// A text entry in the image's table for a locale.
+    pub fn text(&self, locale: &str, key: &str) -> Option<&str> {
+        self.json["text"][locale][key]["text"].as_str()
+    }
+
+    /// Resolves one setting of one capsule through its ordered layers: catalogue default, type default, own value,
+    /// then the shared, personal and override stores as its scopes and policy allow; each later layer holding a value
+    /// replaces the one below. A setting the image doesn't list resolves plainly from the shipped catalogue.
+    pub fn setting(&self, capsule: &str, id: &str, stores: &dyn Stores) -> Result<Resolved, Refusal> {
+        let c = self.json["capsules"].get(capsule).ok_or_else(|| Refusal::new("R_SETTING", format!("no capsule {capsule} in the image")))?;
+        let def = self.settings.get(id);
+        let layers: Vec<(&'static str, Json)> = match c["settings"].get(id) {
+            Some(listed) if listed["policy"] == "off" => return Ok(Resolved::Off),
+            Some(listed) => LAYERS.iter().map(|l| (*l, listed["layers"][*l].clone())).collect(),
+            None => {
+                let def = def.ok_or_else(|| Refusal::new("R_SETTING", format!("{id} is neither listed for {capsule} nor in the shipped setting catalogue")))?;
+                let scopes = list(&def["scopes"]);
+                let shared = ["system", "shared", "locale"].into_iter().find(|x| scopes.iter().any(|y| y == x));
+                vec![
+                    ("catalogue_default", json!({"value": def["default"]})),
+                    ("shared", shared.map_or(Json::Null, |x| json!({"store": x}))),
+                    ("personal", if scopes.iter().any(|y| y == "personal") { json!({"store": "personal"}) } else { Json::Null }),
+                    ("global_override", json!({"store": "override"})),
+                ]
+            }
+        };
+        let mut resolved = None;
+        for (layer, held) in layers {
+            let value = match (held.get("value"), held["store"].as_str()) {
+                (Some(v), _) => Some(v.clone()),
+                (None, Some(store)) => stores.value(store, capsule, id),
+                _ => None,
+            };
+            if let Some(v) = value {
+                if let Some(d) = def {
+                    Value::parse(&d["value_type"], &v).map_err(|e| Refusal::new("R_SETTING", format!("{capsule} {id} {layer} value: {e}")))?;
+                }
+                resolved = Some(Resolved::Value { value: v, layer });
+            }
+        }
+        resolved.ok_or_else(|| Refusal::new("R_SETTING", format!("{capsule} {id} has no value in any layer")))
+    }
+}
+
+/// A resolved setting: off for this capsule, or a value and the layer it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resolved {
+    Off,
+    Value { value: Json, layer: &'static str },
+}
+
+/// Where stored setting layers come from: the system, shared or locale store, the personal store and the override.
+pub trait Stores {
+    fn value(&self, store: &str, capsule: &str, setting: &str) -> Option<Json>;
+}
+
+/// A value the host gives: written JSON, read by the port's type, or a run-time value, checked against it.
+#[derive(Clone, Debug)]
+pub enum Input {
+    Json(Json),
+    Value(Runtime),
+}
+
+/// Everything a host gives one evaluation.
+#[derive(Clone, Debug, Default)]
+pub struct Inputs {
+    at: Option<i64>,
+    ports: BTreeMap<PortKey, Input>,
+    state: BTreeMap<PortKey, Json>,
+    stored: BTreeMap<(String, String, String), Json>,
+}
+impl Inputs {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// The run's recorded time, in ms since 1970; without one, clock and the time-keeping ops give unknown.
+    pub fn at(mut self, ms: i64) -> Self {
+        self.at = Some(ms);
+        self
+    }
+    /// A value for a bound port, an input op's out, a variable's value or a program's interface input.
+    pub fn json(mut self, capsule: &str, port: &str, value: Json) -> Self {
+        self.ports.insert((capsule.into(), port.into()), Input::Json(value));
+        self
+    }
+    pub fn value(mut self, capsule: &str, port: &str, value: Runtime) -> Self {
+        self.ports.insert((capsule.into(), port.into()), Input::Value(value));
+        self
+    }
+    /// A capsule's current state field, in place of its declared default.
+    pub fn state(mut self, capsule: &str, field: &str, value: Json) -> Self {
+        self.state.insert((capsule.into(), field.into()), value);
+        self
+    }
+    /// A stored setting value in one store.
+    pub fn stored(mut self, store: &str, capsule: &str, setting: &str, value: Json) -> Self {
+        self.stored.insert((store.into(), capsule.into(), setting.into()), value);
+        self
+    }
+    fn port(&self, capsule: &str, port: &str) -> Option<&Input> {
+        self.ports.get(&(capsule.to_string(), port.to_string()))
+    }
+}
+impl Stores for Inputs {
+    fn value(&self, store: &str, capsule: &str, setting: &str) -> Option<Json> {
+        self.stored.get(&(store.into(), capsule.into(), setting.into())).cloned()
+    }
+}
+
+/// Reads a host value by a port's declared type: JSON that doesn't parse is parse_failed, and a run-time value of
+/// another kind, unit or range is refused - the mismatches the compiler can't rule out.
+fn typed(vt: &Json, input: &Input) -> Runtime {
+    match input {
+        Input::Json(j) => Value::parse(vt, j).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known),
+        Input::Value(Runtime::Known(v)) => match v.conforms(vt) {
+            Ok(()) => Runtime::Known(v.clone()),
+            Err(e) => Runtime::error(value::REFUSED, format!("doesn't match the declared type: {e}")),
+        },
+        Input::Value(other) => other.clone(),
+    }
+}
+
+/// An event an emit rule raised, with its payload inputs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Emit {
+    pub capsule: String,
+    pub event: String,
+    pub payload: BTreeMap<String, Runtime>,
+}
+
+/// The result of evaluating one program.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Evaluation {
+    pub program: String,
+    /// Every port of every node the program ran, keyed by (capsule, port).
+    pub values: BTreeMap<PortKey, Runtime>,
+    /// The program's interface outputs.
+    pub outputs: BTreeMap<String, Runtime>,
+    pub verdict: Option<Runtime>,
+    pub emits: Vec<Emit>,
+    /// The coded error a fail rule ended the run with.
+    pub failure: Option<Runtime>,
+    /// Nodes evaluated and wires read, components included.
+    pub nodes: usize,
+    pub wires: usize,
+}
+impl Evaluation {
+    pub fn value(&self, capsule: &str, port: &str) -> Option<&Runtime> {
+        self.values.get(&(capsule.to_string(), port.to_string()))
+    }
+    pub fn to_json(&self) -> Json {
+        let map = |m: &BTreeMap<String, Runtime>| Json::Object(m.iter().map(|(k, v)| (k.clone(), v.to_json())).collect());
+        json!({
+            "program": self.program,
+            "values": Json::Object(self.values.iter().map(|((c, p), v)| (format!("{c}#{p}"), v.to_json())).collect()),
+            "outputs": map(&self.outputs),
+            "verdict": self.verdict.as_ref().map(Runtime::to_json),
+            "emits": self.emits.iter().map(|e| json!({"capsule": e.capsule, "event": e.event, "payload": map(&e.payload)})).collect::<Vec<_>>(),
+            "failure": self.failure.as_ref().map(Runtime::to_json),
+            "nodes": self.nodes,
+            "wires": self.wires,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Run {
+    ports: BTreeMap<PortKey, Runtime>,
+    outputs: BTreeMap<String, Runtime>,
+    emits: Vec<Emit>,
+    failure: Option<(String, String)>,
+}
+#[derive(Default)]
+struct Stats {
+    nodes: usize,
+    wires: usize,
+}
+
+/// Evaluates programs of one image; stateful ops and stateful destinations keep their values between evaluations.
+pub struct Session<'a> {
+    image: &'a Image,
+    locale: String,
+    state: BTreeMap<String, State>,
+    previous: BTreeMap<String, Runtime>,
+}
+impl<'a> Session<'a> {
+    pub fn new(image: &'a Image, locale: &str) -> Self {
+        Self { image, locale: locale.into(), state: BTreeMap::new(), previous: BTreeMap::new() }
+    }
+
+    pub fn evaluate(&mut self, program: &str, inputs: &Inputs) -> Result<Evaluation, Refusal> {
+        let image = self.image;
+        let p = image.programs.get(program).ok_or_else(|| Refusal::new("R_PROGRAM", format!("no program {program} in the image")))?;
+        let interface: BTreeMap<String, Runtime> = image.capsules[program]
+            .ports
+            .iter()
+            .filter(|port| port.input)
+            .map(|port| (port.name.clone(), inputs.port(program, &port.name).map_or_else(|| Runtime::unknown(format!("interface input {} not given", port.name)), |i| typed(&port.value_type, i))))
+            .collect();
+        let mut stats = Stats::default();
+        let run = self.run(program, &format!("{program}/"), &interface, inputs, &mut vec![program.to_string()], &mut stats);
+        let failure = run.failure.map(|(code, reason)| Runtime::error(&code, reason));
+        let verdict = p.verdict.as_ref().map(|key| {
+            failure.clone().or_else(|| run.ports.get(key).or_else(|| (key.0 == program).then(|| run.outputs.get(&key.1)).flatten()).cloned()).unwrap_or_else(|| Runtime::unknown("the verdict port has no value"))
+        });
+        Ok(Evaluation { program: program.into(), values: run.ports, outputs: run.outputs, verdict, emits: run.emits, failure, nodes: stats.nodes, wires: stats.wires })
+    }
+
+    fn run(&mut self, program: &str, path: &str, interface: &BTreeMap<String, Runtime>, inputs: &Inputs, stack: &mut Vec<String>, stats: &mut Stats) -> Run {
+        let image = self.image;
+        let p = &image.programs[program];
+        let mut run = Run::default();
+        let read = |run: &Run, previous: &BTreeMap<String, Runtime>, from: &PortKey| -> Runtime {
+            if from.0 == program {
+                interface.get(&from.1).cloned().unwrap_or_else(|| Runtime::unknown(format!("interface input {} not given", from.1)))
+            } else if let Some(v) = run.ports.get(from) {
+                v.clone()
+            } else {
+                // A stateful destination reads its source's value from the previous evaluation.
+                previous.get(&format!("{path}{}#{}", from.0, from.1)).cloned().unwrap_or_else(|| Runtime::unknown(format!("{}.{} has no earlier value", from.0, from.1)))
+            }
+        };
+        for id in &p.order {
+            let c = &image.capsules[id];
+            let mut ins = Ins::new();
+            for port in c.ports.iter().filter(|p| p.input) {
+                let mut values = vec![];
+                for w in p.wires.iter().filter(|w| w.to.0 == *id && w.to.1 == port.name) {
+                    stats.wires += 1;
+                    values.push(read(&run, &self.previous, &w.from));
+                }
+                if values.is_empty() || port.many {
+                    values.extend(self.bound(c, id, port, inputs));
+                }
+                if !values.is_empty() {
+                    ins.insert(port.name.clone(), values);
+                }
+            }
+            stats.nodes += 1;
+            let name = s(&c.op["name"]);
+            let mut fx = Effects::default();
+            let node = Node { id, revision: c.revision, op: &c.op, ports: &c.ports };
+            let outs: Outs = match name {
+                "" => c.ports.iter().filter(|p| !p.input).map(|port| (port.name.clone(), self.bound(c, id, port, inputs).unwrap_or_else(|| Runtime::unknown(format!("{id}.{} has no bound value", port.name))))).collect(),
+                "input" => c.ports.iter().filter(|p| !p.input).map(|port| (port.name.clone(), inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("input {id} not given")), |i| typed(&port.value_type, i)))).collect(),
+                "variable" => Outs::from([("value".to_string(), self.variable(id, inputs))]),
+                "state_get" => Outs::from([("out".to_string(), self.state_field(s(&c.op["capsule"]), s(&c.op["field"]), inputs))]),
+                "use" => self.call(c, id, &ins, inputs, path, stack, stats, &mut run.emits),
+                "map" | "filter" | "reduce" | "group" => self.list_op(c, id, &ins, inputs, path, stack, stats, &mut run.emits),
+                "program" | "script" | "state_machine" => c.ports.iter().filter(|p| !p.input).map(|port| (port.name.clone(), Runtime::unknown(format!("a {name} runs only through a use")))).collect(),
+                _ => {
+                    let cx = Ctx { image, locale: &self.locale, at: inputs.at };
+                    let mut state = self.state.remove(&format!("{path}{id}"));
+                    let outs = ops::apply(&node, &ins, &mut state, &cx, &mut fx);
+                    if let Some(state) = state {
+                        self.state.insert(format!("{path}{id}"), state);
+                    }
+                    outs
+                }
+            };
+            for port in c.ports.iter().filter(|p| !p.input) {
+                let r = match outs.get(&port.name) {
+                    Some(Runtime::Known(v)) => match v.conforms(&port.value_type) {
+                        Ok(()) => Runtime::Known(v.clone()),
+                        Err(e) => Runtime::error(value::REFUSED, format!("{id}.{}: {e}", port.name)),
+                    },
+                    Some(other) => other.clone(),
+                    None => Runtime::unknown(format!("{id} gave no value on {}", port.name)),
+                };
+                run.ports.insert((id.clone(), port.name.clone()), r);
+            }
+            run.emits.extend(fx.emit);
+            if fx.failure.is_some() {
+                // A fail rule ends the run; nothing after it is evaluated.
+                run.failure = fx.failure;
+                break;
+            }
+        }
+        for w in p.wires.iter().filter(|w| w.to.0 == program) {
+            stats.wires += 1;
+            let r = match &run.failure {
+                Some((code, reason)) => Runtime::error(code, reason.clone()),
+                None => read(&run, &self.previous, &w.from),
+            };
+            run.outputs.insert(w.to.1.clone(), r);
+        }
+        for ((c, port), v) in &run.ports {
+            self.previous.insert(format!("{path}{c}#{port}"), v.clone());
+        }
+        run
+    }
+
+    /// A port's value from its binding, or from the host when it has none.
+    fn bound(&self, c: &Capsule, id: &str, port: &Port, inputs: &Inputs) -> Option<Runtime> {
+        let Some((kind, target)) = c.bindings.get(&port.name) else {
+            return inputs.port(id, &port.name).map(|i| typed(&port.value_type, i));
+        };
+        Some(match kind.as_str() {
+            "setting" => match self.image.setting(id, target, inputs) {
+                Ok(Resolved::Value { value, .. }) => typed(&port.value_type, &Input::Json(value)),
+                Ok(Resolved::Off) => Runtime::unknown(format!("setting {target} is off for {id}")),
+                Err(e) => Runtime::error(value::REFUSED, e.message),
+            },
+            "variable" => match self.variable(target, inputs) {
+                Runtime::Known(v) => typed(&port.value_type, &Input::Value(Runtime::Known(v))),
+                other => other,
+            },
+            _ => inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("{kind} {target} has no value")), |i| typed(&port.value_type, i)),
+        })
+    }
+
+    /// A variable's current value: the host's, else its starting value.
+    fn variable(&self, id: &str, inputs: &Inputs) -> Runtime {
+        let Some(c) = self.image.capsules.get(id).filter(|c| c.op["name"] == "variable") else {
+            return Runtime::error(value::REFUSED, format!("{id} is not a variable in the image"));
+        };
+        match inputs.port(id, "value") {
+            Some(i) => typed(&c.op["value_type"], i),
+            None => Value::parse(&c.op["value_type"], &c.op["value"]).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known),
+        }
+    }
+
+    /// A capsule's state field: the host's current value, else its declared default.
+    fn state_field(&self, capsule: &str, field: &str, inputs: &Inputs) -> Runtime {
+        let f = &self.image.json["capsules"][capsule]["declaration"]["state_fields"][field];
+        if !f.is_object() {
+            return Runtime::error(value::REFUSED, format!("{capsule} declares no state field {field}"));
+        }
+        let v = inputs.state.get(&(capsule.to_string(), field.to_string())).unwrap_or(&f["default"]);
+        Value::parse(&f["value_type"], v).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known)
+    }
+
+    /// The component a use or list op runs, if it is a program that isn't already running.
+    fn component(&self, c: &Capsule, stack: &[String]) -> Result<String, Runtime> {
+        let component = s(&c.op["component"]);
+        if !self.image.programs.contains_key(component) {
+            return Err(Runtime::error(value::REFUSED, format!("{component} is not a program in the image; script calls run in a later stage")));
+        }
+        if stack.iter().any(|x| x == component) {
+            return Err(Runtime::error(value::REFUSED, format!("{component} would run inside itself")));
+        }
+        Ok(component.into())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enter(&mut self, component: &str, path: String, interface: &BTreeMap<String, Runtime>, inputs: &Inputs, stack: &mut Vec<String>, stats: &mut Stats, emits: &mut Vec<Emit>) -> Run {
+        stack.push(component.into());
+        let mut run = self.run(component, &path, interface, inputs, stack, stats);
+        stack.pop();
+        emits.append(&mut run.emits);
+        run
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call(&mut self, c: &Capsule, id: &str, ins: &Ins, inputs: &Inputs, path: &str, stack: &mut Vec<String>, stats: &mut Stats, emits: &mut Vec<Emit>) -> Outs {
+        let every = |r: Runtime| c.ports.iter().filter(|p| !p.input).map(|p| (p.name.clone(), r.clone())).collect::<Outs>();
+        let component = match self.component(c, stack) {
+            Ok(x) => x,
+            Err(r) => return every(r),
+        };
+        let image = self.image;
+        let one = |ins: &Ins, port: &str| ins.get(port).and_then(|v| v.first()).cloned();
+        let interface_ins: Vec<&Port> = image.capsules[&component].ports.iter().filter(|p| p.input).collect();
+        let interface_outs: Vec<String> = image.capsules[&component].ports.iter().filter(|p| !p.input).map(|p| p.name.clone()).collect();
+        let failed = |failure: &Option<(String, String)>| -> Outs {
+            let mut outs = Outs::new();
+            for (port, part) in [("error_code", 0), ("error_reason", 1)] {
+                outs.insert(port.into(), failure.as_ref().map_or_else(|| Runtime::unknown("the component didn't fail"), |f| Runtime::Known(Value::Text(if part == 0 { f.0.clone() } else { f.1.clone() }))));
+            }
+            outs
+        };
+        if c.op["each"] != true {
+            let interface: BTreeMap<String, Runtime> = interface_ins.iter().filter_map(|p| Some((p.name.clone(), one(ins, &p.name)?))).collect();
+            let run = self.enter(&component, format!("{path}{id}/"), &interface, inputs, stack, stats, emits);
+            let mut outs = failed(&run.failure);
+            for port in &interface_outs {
+                outs.insert(port.clone(), run.outputs.get(port).cloned().unwrap_or_else(|| Runtime::unknown(format!("{component} gave no {port}"))));
+            }
+            return outs;
+        }
+        // each: every interface port is a list, and the component runs once per position.
+        let mut lists = BTreeMap::new();
+        for p in &interface_ins {
+            match one(ins, &p.name) {
+                Some(Runtime::Known(Value::List(items))) => {
+                    lists.insert(p.name.clone(), items);
+                }
+                Some(Runtime::Known(v)) => return every(Runtime::error(value::REFUSED, format!("{} must be a list with each, not {}", p.name, v.kind()))),
+                Some(other) => return every(other),
+                None => {}
+            }
+        }
+        let n = lists.values().next().map_or(0, Vec::len);
+        if lists.values().any(|l| l.len() != n) {
+            return every(Runtime::error(value::REFUSED, "each's input lists differ in length"));
+        }
+        let mut results: BTreeMap<String, Result<Vec<Value>, Runtime>> = interface_outs.iter().map(|p| (p.clone(), Ok(vec![]))).collect();
+        let mut failure = None;
+        for i in 0..n {
+            let interface: BTreeMap<String, Runtime> = lists.iter().map(|(k, l)| (k.clone(), Runtime::Known(l[i].clone()))).collect();
+            let run = self.enter(&component, format!("{path}{id}#{i}/"), &interface, inputs, stack, stats, emits);
+            failure = failure.or(run.failure);
+            for (port, acc) in results.iter_mut() {
+                if let Ok(items) = acc {
+                    match run.outputs.get(port) {
+                        Some(Runtime::Known(v)) => items.push(v.clone()),
+                        Some(other) => *acc = Err(other.clone()),
+                        None => *acc = Err(Runtime::unknown(format!("{component} gave no {port}"))),
+                    }
+                }
+            }
+        }
+        let mut outs = failed(&failure);
+        for (port, r) in results {
+            outs.insert(port, r.map_or_else(|r| r, |items| Runtime::Known(Value::List(items))));
+        }
+        outs
+    }
+
+    /// map, filter, reduce and group: the component runs once per item, in order, through item (and accumulator) to out.
+    #[allow(clippy::too_many_arguments)]
+    fn list_op(&mut self, c: &Capsule, id: &str, ins: &Ins, inputs: &Inputs, path: &str, stack: &mut Vec<String>, stats: &mut Stats, emits: &mut Vec<Emit>) -> Outs {
+        let name = s(&c.op["name"]);
+        let result = (|| -> Result<Value, Runtime> {
+            let component = self.component(c, stack)?;
+            let items = match ins.get("items").and_then(|v| v.first()) {
+                Some(Runtime::Known(Value::List(items))) => items.clone(),
+                Some(Runtime::Known(v)) => return Err(Runtime::error(value::REFUSED, format!("{name} needs a list, not {}", v.kind()))),
+                Some(other) => return Err(other.clone()),
+                None => return Err(Runtime::unknown("input items has no writer")),
+            };
+            let mut acc = match (name, ins.get("initial").and_then(|v| v.first())) {
+                ("reduce", Some(Runtime::Known(v))) => Some(v.clone()),
+                ("reduce", Some(other)) => return Err(other.clone()),
+                ("reduce", None) => return Err(Runtime::unknown("input initial has no writer")),
+                _ => None,
+            };
+            let (mut kept, mut groups) = (vec![], BTreeMap::<String, Vec<Value>>::new());
+            for (i, item) in items.into_iter().enumerate() {
+                let mut interface = BTreeMap::from([("item".to_string(), Runtime::Known(item.clone()))]);
+                if let Some(a) = &acc {
+                    interface.insert("accumulator".into(), Runtime::Known(a.clone()));
+                }
+                let run = self.enter(&component, format!("{path}{id}#{i}/"), &interface, inputs, stack, stats, emits);
+                if let Some((code, reason)) = run.failure {
+                    return Err(Runtime::error(&code, reason));
+                }
+                let out = match run.outputs.get("out") {
+                    Some(Runtime::Known(v)) => v.clone(),
+                    Some(other) => return Err(other.clone()),
+                    None => return Err(Runtime::unknown(format!("{component} gave no out"))),
+                };
+                match (name, out) {
+                    ("map", v) => kept.push(v),
+                    ("filter", Value::Bool(keep)) => {
+                        if keep {
+                            kept.push(item)
+                        }
+                    }
+                    ("reduce", v) => acc = Some(v),
+                    ("group", Value::Text(key)) => groups.entry(key).or_default().push(item),
+                    (_, v) => return Err(Runtime::error(value::REFUSED, format!("{component} gave {} where {name} needs {}", v.kind(), if name == "filter" { "a bool" } else { "a text key" }))),
+                }
+            }
+            Ok(match name {
+                "reduce" => acc.expect("reduce starts from initial"),
+                "group" => Value::Map(groups.into_iter().map(|(k, v)| (k, Value::List(v))).collect()),
+                _ => Value::List(kept),
+            })
+        })();
+        Outs::from([("out".to_string(), result.map_or_else(|r| r, Runtime::Known))])
+    }
+}

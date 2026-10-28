@@ -1,0 +1,595 @@
+// trace: BRN-0007 BRN-0008 BRN-0009 BRN-0010 BRN-0011 BRN-0012 BRN-0013 BRN-0015 BRN-0016 BRN-0019 BRN-0020 BRN-0021 BRN-0022 BRN-0023 BRN-0024 BRN-0025 BRN-0027 BRN-0028 BRN-0030 BRN-0038 BRN-0039 REQ-0008 REQ-0009 REQ-0010 REQ-0015 REQ-0024 REQ-0037 REQ-0038 REQ-0039 REQ-0040 REQ-0041 ARC-0013 IMP-0011
+//! Run-time values: every value type of REQ-0039, read from JSON by its descriptor and checked against it, plus the
+//! unknown and error states. Numbers are exact - decimals are a 9-place fixed point, never a float.
+use serde_json::{json, Map, Value as Json};
+use std::{cmp::Ordering, collections::BTreeMap};
+
+/// Catalogued error codes (core.json errors) that evaluation raises.
+pub const DIV_BY_ZERO: &str = "div_by_zero";
+pub const OVERFLOW: &str = "overflow";
+pub const REFUSED: &str = "refused";
+pub const PARSE_FAILED: &str = "parse_failed";
+
+const SCALE: u128 = 1_000_000_000;
+/// 27 whole digits and 9 decimal places, as the Decimal pattern allows.
+const LIMIT: u128 = 1_000_000_000_000_000_000_000_000_000_000_000_000;
+/// JSON integers are JavaScript numbers; beyond this they stop being exact.
+pub(crate) const MAX_SAFE: i64 = 9_007_199_254_740_991;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rounding {
+    Floor,
+    Ceil,
+    TowardZero,
+    HalfEven,
+}
+impl Rounding {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "floor" => Self::Floor,
+            "ceil" => Self::Ceil,
+            "toward_zero" => Self::TowardZero,
+            "half_even" => Self::HalfEven,
+            _ => return None,
+        })
+    }
+    /// The magnitude q + r/d rounded to a whole number; negative says the true value is below zero.
+    pub(crate) fn apply(self, q: u128, r: u128, d: u128, negative: bool) -> u128 {
+        let up = r > 0
+            && match self {
+                Self::TowardZero => false,
+                Self::Floor => negative,
+                Self::Ceil => !negative,
+                Self::HalfEven => (2 * r).cmp(&d).then((q & 1 == 1).cmp(&false)) == Ordering::Greater,
+            };
+        q + up as u128
+    }
+}
+
+/// a * b / d on magnitudes with a 256-bit product, so no intermediate overflows: (quotient, remainder).
+fn mul_div(a: u128, b: u128, d: u128) -> Option<(u128, u128)> {
+    const LOW: u128 = u64::MAX as u128;
+    let (a1, a0, b1, b0) = (a >> 64, a & LOW, b >> 64, b & LOW);
+    let (p00, p01, p10, p11) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
+    let mid = (p00 >> 64) + (p01 & LOW) + (p10 & LOW);
+    let lo = (p00 & LOW) | (mid << 64);
+    let hi = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
+    let (mut q, mut r) = (0u128, 0u128);
+    for i in (0..256).rev() {
+        let bit = if i >= 128 { (hi >> (i - 128)) & 1 } else { (lo >> i) & 1 };
+        r = (r << 1) | bit;
+        let take = r >= d;
+        if take {
+            r -= d;
+        }
+        if i >= 128 && take {
+            return None;
+        }
+        if i < 128 {
+            q |= (take as u128) << i;
+        }
+    }
+    Some((q, r))
+}
+
+/// An exact decimal: the value times 10^9.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Decimal(i128);
+impl Decimal {
+    pub fn parse(text: &str) -> Option<Self> {
+        let (negative, body) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        if !digits(whole)
+            || (whole.len() > 1 && whole.starts_with('0'))
+            || whole.len() > 27
+            || (body.contains('.') && (!digits(fraction) || fraction.len() > 9))
+        {
+            return None;
+        }
+        let raw = whole.parse::<i128>().ok()? * SCALE as i128 + format!("{fraction:0<9}").parse::<i128>().ok()?;
+        Some(Self(if negative { -raw } else { raw }))
+    }
+    pub fn from_int(n: i64) -> Self {
+        Self(n as i128 * SCALE as i128)
+    }
+    fn checked(raw: i128) -> Option<Self> {
+        (raw.unsigned_abs() < LIMIT).then_some(Self(raw))
+    }
+    fn signed(magnitude: u128, negative: bool) -> Option<Self> {
+        let raw = i128::try_from(magnitude).ok()?;
+        Self::checked(if negative { -raw } else { raw })
+    }
+    pub fn add(self, other: Self) -> Option<Self> {
+        Self::checked(self.0.checked_add(other.0)?)
+    }
+    pub fn sub(self, other: Self) -> Option<Self> {
+        Self::checked(self.0.checked_sub(other.0)?)
+    }
+    pub fn mul(self, other: Self, mode: Rounding) -> Option<Self> {
+        let negative = (self.0 < 0) != (other.0 < 0);
+        let (q, r) = mul_div(self.0.unsigned_abs(), other.0.unsigned_abs(), SCALE)?;
+        Self::signed(mode.apply(q, r, SCALE, negative), negative)
+    }
+    /// The caller refuses a zero divisor; None here is overflow.
+    pub fn div(self, other: Self, mode: Rounding) -> Option<Self> {
+        let negative = (self.0 < 0) != (other.0 < 0);
+        let d = other.0.unsigned_abs();
+        let (q, r) = mul_div(self.0.unsigned_abs(), SCALE, d)?;
+        Self::signed(mode.apply(q, r, d, negative), negative)
+    }
+    /// self * num / den in one exact step, rounded once.
+    pub fn scale(self, num: Self, den: Self, mode: Rounding) -> Option<Self> {
+        let negative = (self.0 < 0) ^ (num.0 < 0) ^ (den.0 < 0);
+        let d = den.0.unsigned_abs();
+        let (q, r) = mul_div(self.0.unsigned_abs(), num.0.unsigned_abs(), d)?;
+        Self::signed(mode.apply(q, r, d, negative), negative)
+    }
+    /// The nearest multiple of quantum (above zero) by mode.
+    pub fn round_to(self, quantum: Self, mode: Rounding) -> Option<Self> {
+        let q = quantum.0.unsigned_abs();
+        let m = self.0.unsigned_abs();
+        let n = mode.apply(m / q, m % q, q, self.0 < 0);
+        Self::signed(n.checked_mul(q)?, self.0 < 0)
+    }
+    pub fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+    /// The whole number this is, if it is one.
+    pub fn whole(self) -> Option<i64> {
+        (self.0 % SCALE as i128 == 0).then(|| i64::try_from(self.0 / SCALE as i128).ok()).flatten()
+    }
+}
+impl std::fmt::Display for Decimal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let m = self.0.unsigned_abs();
+        let sign = if self.0 < 0 { "-" } else { "" };
+        let fraction = format!("{:09}", m % SCALE);
+        let fraction = fraction.trim_end_matches('0');
+        if fraction.is_empty() {
+            write!(f, "{sign}{}", m / SCALE)
+        } else {
+            write!(f, "{sign}{}.{fraction}", m / SCALE)
+        }
+    }
+}
+
+/// A Gregorian calendar date, as days since 1970-01-01.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Date(pub i64);
+impl Date {
+    pub fn parse(text: &str) -> Option<Self> {
+        let b = text.as_bytes();
+        if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+            return None;
+        }
+        let number = |s: &str| s.bytes().all(|c| c.is_ascii_digit()).then(|| s.parse::<i64>().ok()).flatten();
+        let (y, m, d) = (number(&text[..4])?, number(&text[5..7])?, number(&text[8..])?);
+        ((1..=12).contains(&m) && d >= 1 && d <= crate::time::month_days(y, m)).then(|| Self(crate::time::days_from_civil(y, m, d)))
+    }
+    /// The date, if its year has four digits.
+    pub fn checked(days: i64) -> Option<Self> {
+        let (y, _, _) = crate::time::civil_from_days(days);
+        (0..=9999).contains(&y).then_some(Self(days))
+    }
+}
+impl std::fmt::Display for Date {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let (y, m, d) = crate::time::civil_from_days(self.0);
+        write!(f, "{y:04}-{m:02}-{d:02}")
+    }
+}
+
+/// An interval over one numeric type; an absent bound is an open end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Interval {
+    pub lo: Option<Value>,
+    pub hi: Option<Value>,
+    pub lo_inclusive: bool,
+    pub hi_inclusive: bool,
+    pub best: Option<Value>,
+}
+
+/// A known value. Records and maps are keyed, so two values with the same fields in any order are equal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Bool(bool),
+    Int { value: i64, unit: Option<String> },
+    Decimal { value: Decimal, unit: String },
+    Duration(i64),
+    Timestamp(i64),
+    Date(Date),
+    TimeOfDay(i64),
+    Zone(String),
+    Text(String),
+    Choice(String),
+    /// "#rrggbb", "#rrggbbaa" or a theme token reference {"token": name}.
+    Colour(Json),
+    Length(String),
+    Ref(String),
+    List(Vec<Value>),
+    Map(BTreeMap<String, Value>),
+    Record(BTreeMap<String, Value>),
+    Optional(Option<Box<Value>>),
+    Union { case: String, value: Box<Value> },
+    Interval(Box<Interval>),
+    /// A signal that fired in this evaluation.
+    Signal,
+    /// A design part style, menu or keymap, as written.
+    Data { kind: String, value: Json },
+    /// A secret capsule's handle, never its value.
+    Secret { capsule: String, revision: i64 },
+}
+
+/// A value on a port: known, unknown (with why) or an error (with a catalogued code and why).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Runtime {
+    Known(Value),
+    Unknown(String),
+    Error { code: String, reason: String },
+}
+impl Runtime {
+    pub fn unknown(reason: impl Into<String>) -> Self {
+        Self::Unknown(clip(reason.into()))
+    }
+    pub fn error(code: &str, reason: impl Into<String>) -> Self {
+        Self::Error { code: code.into(), reason: clip(reason.into()) }
+    }
+    pub fn known(&self) -> Option<&Value> {
+        match self {
+            Self::Known(v) => Some(v),
+            _ => None,
+        }
+    }
+    pub fn is_true(&self) -> bool {
+        self == &Self::Known(Value::Bool(true))
+    }
+    /// The value-types Runtime form: {state, value} or {state, reason} or {state, code, reason}.
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Known(v) => json!({"state": "known", "value": v.to_json()}),
+            Self::Unknown(reason) => json!({"state": "unknown", "reason": reason}),
+            Self::Error { code, reason } => json!({"state": "error", "code": code, "reason": reason}),
+        }
+    }
+}
+/// Reasons are at most 200 characters, as the Runtime value type allows.
+fn clip(mut text: String) -> String {
+    if let Some((at, _)) = text.char_indices().nth(200) {
+        text.truncate(at);
+    }
+    text
+}
+
+fn kind(vt: &Json) -> &str {
+    vt["kind"].as_str().unwrap_or("")
+}
+/// A JSON integer as JavaScript reads it, within the safe range.
+fn integer(v: &Json) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_f64().filter(|n| n.fract() == 0.0 && n.abs() <= MAX_SAFE as f64).map(|n| n as i64)).filter(|n| n.abs() <= MAX_SAFE)
+}
+pub(crate) fn token(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=64).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
+}
+fn dotted(s: &str) -> bool {
+    let mut parts = s.split('.');
+    let first = parts.next().unwrap_or("");
+    first.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && std::iter::once(first).chain(parts).all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-'))
+}
+pub(crate) fn zone_shape(s: &str) -> bool {
+    s.split('/').all(|p| {
+        p.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'+' || c == b'-')
+    })
+}
+
+impl Value {
+    /// Reads a value written as JSON by its descriptor, refusing anything that doesn't conform.
+    pub fn parse(vt: &Json, v: &Json) -> Result<Self, String> {
+        let value = Self::read(vt, v)?;
+        value.conforms(vt)?;
+        Ok(value)
+    }
+    fn read(vt: &Json, v: &Json) -> Result<Self, String> {
+        let k = kind(vt);
+        let text = || v.as_str().map(str::to_string).ok_or_else(|| format!("expected {k} text"));
+        let whole = || integer(v).ok_or_else(|| format!("expected {k} as a whole number"));
+        Ok(match k {
+            "bool" => Self::Bool(v.as_bool().ok_or("expected true or false")?),
+            "int" => Self::Int { value: whole()?, unit: vt["unit"].as_str().map(str::to_string) },
+            "decimal" => Self::Decimal {
+                value: v.as_str().and_then(Decimal::parse).ok_or("expected an exact decimal string")?,
+                unit: vt["unit"].as_str().unwrap_or("").into(),
+            },
+            "duration" => Self::Duration(whole()?),
+            "timestamp" => Self::Timestamp(whole()?),
+            "time_of_day" => Self::TimeOfDay(whole()?),
+            "date" => Self::Date(v.as_str().and_then(Date::parse).ok_or("expected a calendar date YYYY-MM-DD")?),
+            "zone" => Self::Zone(text()?),
+            "text" => Self::Text(text()?),
+            "choice" => Self::Choice(text()?),
+            "length" => Self::Length(text()?),
+            "ref" => Self::Ref(text()?),
+            "colour" => Self::Colour(v.clone()),
+            "style" | "menu" | "keymap" => Self::Data { kind: k.into(), value: v.as_object().map(|_| v.clone()).ok_or_else(|| format!("expected a {k} record"))? },
+            "list" => Self::List(v.as_array().ok_or("expected a list")?.iter().map(|x| Self::read(&vt["item"], x)).collect::<Result<_, _>>()?),
+            "map" | "object" => {
+                let fields = v.as_object().ok_or("expected a record")?;
+                let mut out = BTreeMap::new();
+                for (key, x) in fields {
+                    let t = if k == "map" { &vt["value"] } else { vt["fields"].get(key).ok_or_else(|| format!("unknown field {key}"))? };
+                    out.insert(key.clone(), Self::read(t, x)?);
+                }
+                if k == "map" {
+                    Self::Map(out)
+                } else {
+                    Self::Record(out)
+                }
+            }
+            "optional" => Self::Optional(if v.is_null() { None } else { Some(Box::new(Self::read(&vt["of"], v)?)) }),
+            "union" => {
+                let o = v.as_object().filter(|o| o.keys().all(|k| k == "case" || k == "value")).ok_or("expected a tagged union {case, value}")?;
+                let case = o.get("case").and_then(Json::as_str).ok_or("union is missing its case")?;
+                let t = vt["cases"].get(case).ok_or_else(|| format!("unknown union case {case}"))?;
+                Self::Union { case: case.into(), value: Box::new(Self::read(t, o.get("value").ok_or("union is missing its value")?)?) }
+            }
+            "interval" => {
+                let o = v.as_object().ok_or("expected an interval record")?;
+                if let Some(k) = o.keys().find(|k| !["lo", "hi", "best", "lo_inclusive", "hi_inclusive"].contains(&k.as_str())) {
+                    return Err(format!("unknown interval field {k}"));
+                }
+                let bound = |key: &str| o.get(key).map(|x| Self::read(&vt["of"], x)).transpose();
+                let flag = |key: &str| o.get(key).map_or(Ok(true), |x| x.as_bool().ok_or(format!("{key} must be true or false")));
+                Self::Interval(Box::new(Interval { lo: bound("lo")?, hi: bound("hi")?, lo_inclusive: flag("lo_inclusive")?, hi_inclusive: flag("hi_inclusive")?, best: bound("best")? }))
+            }
+            "signal" => return Err("a signal has no written value".into()),
+            "secret" => return Err("a secret has no written value; only its capsule gives its handle".into()),
+            other => return Err(format!("unknown value type {other}")),
+        })
+    }
+
+    /// Checks a value against a descriptor: kind, unit, bounds, formats and every nested value.
+    pub fn conforms(&self, vt: &Json) -> Result<(), String> {
+        let k = kind(vt);
+        let int_bound = |key: &str| integer(&vt[key]);
+        let dec_bound = |key: &str| vt[key].as_str().and_then(Decimal::parse);
+        match (k, self) {
+            ("bool", Self::Bool(_)) | ("signal", Self::Signal) => Ok(()),
+            ("int", Self::Int { value, unit }) => {
+                if unit.as_deref() != vt["unit"].as_str() {
+                    return Err(format!("unit {} where {} is declared", unit.as_deref().unwrap_or("none"), vt["unit"].as_str().unwrap_or("none")));
+                }
+                let special = vt["special"].as_array().is_some_and(|s| s.iter().any(|x| integer(&x["value"]) == Some(*value)));
+                if !special && (int_bound("min").is_some_and(|m| *value < m) || int_bound("max").is_some_and(|m| *value > m)) {
+                    return Err(format!("{value} is outside the declared bounds"));
+                }
+                Ok(())
+            }
+            ("decimal", Self::Decimal { value, unit }) => {
+                if Some(unit.as_str()) != vt["unit"].as_str() {
+                    return Err(format!("unit {unit} where {} is declared", vt["unit"].as_str().unwrap_or("none")));
+                }
+                if dec_bound("min").is_some_and(|m| *value < m) || dec_bound("max").is_some_and(|m| *value > m) {
+                    return Err(format!("{value} is outside the declared bounds"));
+                }
+                Ok(())
+            }
+            ("duration", Self::Duration(ms)) => {
+                if *ms < int_bound("min_ms").unwrap_or(i64::MIN) || *ms > int_bound("max_ms").unwrap_or(i64::MAX) {
+                    return Err(format!("{ms} ms is outside the declared bounds"));
+                }
+                Ok(())
+            }
+            ("timestamp", Self::Timestamp(ms)) => {
+                if (0..=MAX_SAFE).contains(ms) {
+                    Ok(())
+                } else {
+                    Err("a timestamp is milliseconds since 1970".into())
+                }
+            }
+            ("time_of_day", Self::TimeOfDay(ms)) => {
+                if (0..=86_399_999).contains(ms) {
+                    Ok(())
+                } else {
+                    Err("a time of day is 0 to 86399999 ms".into())
+                }
+            }
+            ("date", Self::Date(d)) => Date::checked(d.0).map(|_| ()).ok_or("a date's year has four digits".into()),
+            ("zone", Self::Zone(z)) => {
+                if zone_shape(z) {
+                    Ok(())
+                } else {
+                    Err(format!("{z} is not an IANA-shaped zone name"))
+                }
+            }
+            ("text", Self::Text(t)) => {
+                if int_bound("max_bytes").is_some_and(|m| t.len() as i64 > m) {
+                    return Err("text exceeds its byte limit".into());
+                }
+                let ok = match vt["format"].as_str() {
+                    Some("token") => token(t),
+                    Some("text_key") => dotted(t),
+                    Some("uri") => t.strip_prefix("https://").is_some_and(|r| !r.is_empty() && !r.chars().any(|c| c.is_whitespace() || c == '\u{feff}')),
+                    _ => true,
+                };
+                if ok {
+                    Ok(())
+                } else {
+                    Err("text doesn't match its format".into())
+                }
+            }
+            ("choice", Self::Choice(c)) => {
+                if vt["values"].as_array().is_some_and(|v| v.iter().any(|x| x == c.as_str())) {
+                    Ok(())
+                } else {
+                    Err(format!("{c} is not a declared choice"))
+                }
+            }
+            ("colour", Self::Colour(c)) => {
+                let hex = c.as_str().is_some_and(|s| {
+                    (s.len() == 7 || s.len() == 9) && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                });
+                let token_ref = c.as_object().is_some_and(|o| o.len() == 1 && o.get("token").is_some_and(Json::is_string));
+                if hex || token_ref {
+                    Ok(())
+                } else {
+                    Err("expected #rrggbb, #rrggbbaa or a theme token reference".into())
+                }
+            }
+            ("length", Self::Length(l)) => {
+                let (digits, unit) = if l == "auto" {
+                    ("0", "auto")
+                } else if let Some(n) = l.strip_suffix("px") {
+                    (n, "px")
+                } else if let Some(n) = l.strip_suffix('%') {
+                    (n, "percent")
+                } else {
+                    ("", "")
+                };
+                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !vt["units"].as_array().is_some_and(|u| u.iter().any(|x| x == unit)) {
+                    return Err(format!("{l} is not an allowed length"));
+                }
+                let px = digits.parse::<i64>().unwrap_or(i64::MAX);
+                if unit == "px" && (int_bound("min_px").is_some_and(|m| px < m) || int_bound("max_px").is_some_and(|m| px > m)) {
+                    return Err(format!("{l} is outside the declared bounds"));
+                }
+                Ok(())
+            }
+            ("ref", Self::Ref(r)) => {
+                let ok = if matches!(vt["to"].as_str(), Some("token" | "part")) { token(r) } else { dotted(r) };
+                if ok {
+                    Ok(())
+                } else {
+                    Err(format!("{r} is not a valid reference id"))
+                }
+            }
+            ("list", Self::List(items)) => {
+                if int_bound("max_items").is_some_and(|m| items.len() as i64 > m) || (items.len() as i64) < int_bound("min_items").unwrap_or(0) {
+                    return Err(format!("{} items is outside the list's bounds", items.len()));
+                }
+                if vt["unique"] == true && items.iter().enumerate().any(|(i, x)| items[..i].contains(x)) {
+                    return Err("the list's items repeat".into());
+                }
+                items.iter().try_for_each(|x| x.conforms(&vt["item"]))
+            }
+            ("map", Self::Map(entries)) => {
+                if int_bound("max_entries").is_some_and(|m| entries.len() as i64 > m) {
+                    return Err("too many map entries".into());
+                }
+                entries.iter().try_for_each(|(key, x)| if token(key) { x.conforms(&vt["value"]) } else { Err(format!("invalid map key {key}")) })
+            }
+            ("object", Self::Record(fields)) => {
+                if let Some(r) = vt["required"].as_array().and_then(|r| r.iter().filter_map(Json::as_str).find(|r| !fields.contains_key(*r))) {
+                    return Err(format!("missing {r}"));
+                }
+                fields.iter().try_for_each(|(key, x)| x.conforms(vt["fields"].get(key).ok_or_else(|| format!("unknown field {key}"))?))
+            }
+            ("optional", Self::Optional(inner)) => inner.as_ref().map_or(Ok(()), |x| x.conforms(&vt["of"])),
+            ("union", Self::Union { case, value }) => value.conforms(vt["cases"].get(case).ok_or_else(|| format!("unknown union case {case}"))?),
+            ("interval", Self::Interval(i)) => {
+                for x in [&i.lo, &i.hi, &i.best].into_iter().flatten() {
+                    x.conforms(&vt["of"])?;
+                }
+                if i.best.is_some() && vt["with_best"] != true {
+                    return Err("best needs with_best".into());
+                }
+                if let (Some(lo), Some(hi)) = (&i.lo, &i.hi) {
+                    if lo.order(hi)? == Ordering::Greater {
+                        return Err("the interval's lo is above its hi".into());
+                    }
+                }
+                if let Some(best) = &i.best {
+                    if i.lo.as_ref().map_or(Ok(false), |lo| best.order(lo).map(|o| o == Ordering::Less || (o.is_eq() && !i.lo_inclusive)))?
+                        || i.hi.as_ref().map_or(Ok(false), |hi| best.order(hi).map(|o| o == Ordering::Greater || (o.is_eq() && !i.hi_inclusive)))?
+                    {
+                        return Err("the interval's best is outside its bounds".into());
+                    }
+                }
+                Ok(())
+            }
+            ("style" | "menu" | "keymap", Self::Data { kind: d, .. }) if d == k => Ok(()),
+            ("secret", Self::Secret { .. }) => Ok(()),
+            _ => Err(format!("a {} value where {k} is declared", self.kind())),
+        }
+    }
+
+    pub fn kind(&self) -> &str {
+        match self {
+            Self::Bool(_) => "bool",
+            Self::Int { .. } => "int",
+            Self::Decimal { .. } => "decimal",
+            Self::Duration(_) => "duration",
+            Self::Timestamp(_) => "timestamp",
+            Self::Date(_) => "date",
+            Self::TimeOfDay(_) => "time_of_day",
+            Self::Zone(_) => "zone",
+            Self::Text(_) => "text",
+            Self::Choice(_) => "choice",
+            Self::Colour(_) => "colour",
+            Self::Length(_) => "length",
+            Self::Ref(_) => "ref",
+            Self::List(_) => "list",
+            Self::Map(_) => "map",
+            Self::Record(_) => "object",
+            Self::Optional(_) => "optional",
+            Self::Union { .. } => "union",
+            Self::Interval(_) => "interval",
+            Self::Signal => "signal",
+            Self::Data { kind, .. } => kind,
+            Self::Secret { .. } => "secret",
+        }
+    }
+
+    /// The order of two values of one ordered kind and unit; anything else is a mismatch.
+    pub fn order(&self, other: &Self) -> Result<Ordering, String> {
+        match (self, other) {
+            (Self::Int { value: a, unit: u }, Self::Int { value: b, unit: v }) if u == v => Ok(a.cmp(b)),
+            (Self::Decimal { value: a, unit: u }, Self::Decimal { value: b, unit: v }) if u == v => Ok(a.cmp(b)),
+            (Self::Duration(a), Self::Duration(b)) | (Self::Timestamp(a), Self::Timestamp(b)) | (Self::TimeOfDay(a), Self::TimeOfDay(b)) => Ok(a.cmp(b)),
+            (Self::Date(a), Self::Date(b)) => Ok(a.cmp(b)),
+            _ => Err(format!("{} and {} can't be ordered together", self.described(), other.described())),
+        }
+    }
+    /// The kind, with its unit where it has one, for mismatch reasons.
+    pub fn described(&self) -> String {
+        match self {
+            Self::Int { unit: Some(u), .. } | Self::Decimal { unit: u, .. } => format!("{} in {u}", self.kind()),
+            _ => self.kind().into(),
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Bool(b) => json!(b),
+            Self::Int { value, .. } | Self::Duration(value) | Self::Timestamp(value) | Self::TimeOfDay(value) => json!(value),
+            Self::Decimal { value, .. } => json!(value.to_string()),
+            Self::Date(d) => json!(d.to_string()),
+            Self::Zone(s) | Self::Text(s) | Self::Choice(s) | Self::Length(s) | Self::Ref(s) => json!(s),
+            Self::Colour(j) | Self::Data { value: j, .. } => j.clone(),
+            Self::List(items) => Json::Array(items.iter().map(Self::to_json).collect()),
+            Self::Map(m) | Self::Record(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), v.to_json())).collect::<Map<_, _>>()),
+            Self::Optional(inner) => inner.as_ref().map_or(Json::Null, |v| v.to_json()),
+            Self::Union { case, value } => json!({"case": case, "value": value.to_json()}),
+            Self::Interval(i) => {
+                let mut o = Map::new();
+                for (key, bound) in [("lo", &i.lo), ("hi", &i.hi), ("best", &i.best)] {
+                    if let Some(b) = bound {
+                        o.insert(key.into(), b.to_json());
+                    }
+                }
+                for (key, flag) in [("lo_inclusive", i.lo_inclusive), ("hi_inclusive", i.hi_inclusive)] {
+                    if !flag {
+                        o.insert(key.into(), json!(false));
+                    }
+                }
+                Json::Object(o)
+            }
+            Self::Signal => json!({"signal": true}),
+            Self::Secret { capsule, revision } => json!({"secret": {"capsule": capsule, "revision": revision}}),
+        }
+    }
+}
