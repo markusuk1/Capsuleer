@@ -720,3 +720,182 @@ fn cycles_step_their_levels_on_the_recorded_clock() {
     assert_eq!(code(&outside[0]), "refused");
     assert_eq!(cycle(json!({}), &[None])[0]["state"], "unknown", "no clock is read without the run's recorded time");
 }
+
+#[test]
+fn recorded_time_arithmetic_never_overflows() {
+    let safe = 9_007_199_254_740_991i64;
+    let ports = [input("start", signal()), input("stop", signal()), input("reset", signal()), output("due", signal())];
+    let start = || Inputs::new().value("t.r", "start", Runtime::Known(Value::Signal));
+    let timer = |duration: Json, steps: &[(Option<i64>, Inputs)]| over_time(json!({"name": "timer", "duration_ms": duration, "repeat": true}), &ports, steps, "due");
+    // The reviewer's probe: a schema-valid duration past every timestamp is a coded overflow, not a panic.
+    assert_eq!(code(&timer(json!(9_223_372_036_854_774_784u64), &[(Some(1024), start())])[0]), "overflow");
+    assert_eq!(code(&timer(json!(i64::MAX), &[(Some(0), start())])[0]), "overflow");
+    // A repeat whose next due time passes the timestamp range fires, then stops with overflow.
+    let late = timer(json!(10), &[(Some(safe - 15), start()), (Some(safe - 5), Inputs::new()), (Some(safe), Inputs::new())]);
+    assert_eq!((code(&late[1]), late[2]["state"].as_str()), ("overflow", Some("unknown")));
+    // A cycle or window as long as an image allows holds its first level or keeps every signal.
+    let level = json!({"kind": "decimal", "unit": "percent"});
+    let cycle = json!({"name": "cycle", "unit": "percent", "initial": "0", "step": {"kind": "add", "by": "1"}, "min": "0", "max": "3", "end": "reset", "duration_ms": i64::MAX, "rounding": "half_even"});
+    assert_eq!(over_time(cycle, &[output("out", level)], &[(Some(0), Inputs::new()), (Some(safe), Inputs::new())], "out")[1], known(json!("0")));
+    let count = json!({"kind": "decimal", "unit": "count"});
+    let tick = || Inputs::new().value("t.r", "in", Runtime::Known(Value::Signal));
+    let window = over_time(json!({"name": "count_in_window", "window_ms": i64::MAX}), &[input("in", signal()), output("out", count)], &[(Some(0), tick()), (Some(safe), tick())], "out");
+    assert_eq!(window[1], known(json!("2")));
+    // The recorded time itself is a timestamp; anything else is refused before any op runs.
+    let image = Build::new().rule("t.r", json!({"name": "clock"}), &[output("out", json!({"kind": "timestamp"}))]).program("t.p", &[], &["t.r"], &[], None).image();
+    let mut session = Session::new(&image, "en-GB");
+    for at in [-1, safe + 1, i64::MIN, i64::MAX] {
+        assert_eq!(session.evaluate("t.p", &Inputs::new().at(at)).err().map(|r| r.code), Some("R_TIME"), "{at}");
+    }
+    assert_eq!(session.evaluate("t.p", &Inputs::new().at(safe)).unwrap().value("t.r", "out").unwrap().to_json(), known(json!(safe)));
+}
+
+#[test]
+fn menus_keymaps_and_styles_keep_their_structure() {
+    let samples = [
+        ("menu", json!({"items": [{"kind": "action", "action": "help"}]})),
+        ("keymap", json!({"bindings": [{"scope": "focused", "trigger": {"kind": "chord", "chord": {"key": "h"}}, "target": {"kind": "action", "action": "help"}}]})),
+        ("style", json!({"base": {"text_colour": "#123456"}})),
+    ];
+    for (kind, sample) in samples {
+        let vt = json!({ "kind": kind });
+        assert!(Value::parse(&vt, &sample).is_ok(), "{kind}");
+        let bad = json!({"unexpected": 123});
+        assert!(Value::parse(&vt, &bad).unwrap_err().contains(&format!("not a {kind}")), "{kind}");
+        // A run-time value built by the host is checked the same way at the port.
+        let ports = [input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt.clone())];
+        let built = |value: Json| Runtime::Known(Value::Data { kind: kind.into(), value });
+        let pick = |value: Json| rule_with(json!({"name": "select"}), &ports, |i| i.json("t.r", "when", json!(true)).value("t.r", "then", built(value.clone())))["out"].clone();
+        assert_eq!(pick(sample.clone()), known(sample), "{kind}");
+        assert_eq!(code(&pick(bad)), "parse_failed", "{kind}");
+    }
+}
+
+#[test]
+fn malformed_structured_values_fail_to_parse_on_both_paths() {
+    // Each non-scalar value type with a well-formed value and a malformed one, written as JSON and built as a value.
+    let record = json!({"kind": "object", "fields": {"a": boolean(), "b": boolean()}, "required": ["a"]});
+    let union = json!({"kind": "union", "cases": {"on": boolean()}});
+    let span = json!({"kind": "interval", "of": int()});
+    let map = json!({"kind": "map", "value": boolean(), "max_entries": 4});
+    let colour = json!({"kind": "colour"});
+    let fields = |pairs: &[(&str, Value)]| Value::Record(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
+    let t = Value::Bool(true);
+    let cases: [(Json, Json, Value, Json, Value); 5] = [
+        (record.clone(), json!({"a": true}), fields(&[("a", t.clone())]), json!({"b": true}), fields(&[("a", t.clone()), ("c", t.clone())])),
+        (union.clone(), json!({"case": "on", "value": true}), Value::Union { case: "on".into(), value: Box::new(t.clone()) }, json!({"case": "off", "value": true}), Value::Union { case: "off".into(), value: Box::new(t.clone()) }),
+        (span.clone(), json!({"lo": 1, "hi": 2}), Value::Interval(Box::new(capsule_runtime::Interval { lo: None, hi: None, lo_inclusive: true, hi_inclusive: true, best: None })), json!({"lo": 1, "best": 1}), Value::Interval(Box::new(capsule_runtime::Interval { lo: None, hi: None, lo_inclusive: true, hi_inclusive: true, best: Some(Value::Int { value: 1, unit: Some("count".into()) }) }))),
+        (map.clone(), json!({"ok": true}), Value::Map(BTreeMap::from([("ok".to_string(), t.clone())])), json!({"Not a token": true}), Value::Map(BTreeMap::from([("Not a token".to_string(), t.clone())]))),
+        (colour.clone(), json!("#a0b1c2"), Value::Colour(json!({"token": "accent"})), json!({"hex": 1}), Value::Colour(json!(17))),
+    ];
+    for (vt, good_json, good_value, bad_json, bad_value) in cases {
+        let ports = [input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt.clone())];
+        let pick = |given: &dyn Fn(Inputs) -> Inputs| rule_with(json!({"name": "select"}), &ports, |i| given(i.json("t.r", "when", json!(true))))["out"].clone();
+        assert_eq!(pick(&|i| i.json("t.r", "then", good_json.clone()))["state"], "known", "{vt}");
+        assert_eq!(pick(&|i| i.value("t.r", "then", Runtime::Known(good_value.clone())))["state"], "known", "{vt}");
+        assert_eq!(code(&pick(&|i| i.json("t.r", "then", bad_json.clone()))), "parse_failed", "{vt}");
+        assert_eq!(code(&pick(&|i| i.value("t.r", "then", Runtime::Known(bad_value.clone())))), "parse_failed", "{vt}");
+        // A value of another kind entirely is a mismatch, not a malformed value.
+        assert_eq!(code(&pick(&|i| i.value("t.r", "then", Runtime::Known(Value::Bool(false))))), "refused", "{vt}");
+    }
+}
+
+/// One rule in a program of its own, evaluated once per input set in one session; each run's outputs as JSON.
+fn each_input(op: Json, ports: &[Json], sets: &[Vec<(&str, Value)>], at: Option<i64>) -> Vec<BTreeMap<String, Json>> {
+    let image = Build::new().rule("t.r", op, ports).program("t.p", &[], &["t.r"], &[], None).image();
+    let mut session = Session::new(&image, "en-GB");
+    sets.iter()
+        .map(|set| {
+            let inputs = set.iter().fold(at.map_or_else(Inputs::new, |t| Inputs::new().at(t)), |i, (port, v)| i.value("t.r", port, Runtime::Known(v.clone())));
+            let e = session.evaluate("t.p", &inputs).unwrap();
+            ports.iter().filter(|p| p["direction"] == "out").map(|p| {
+                let name = p["name"].as_str().unwrap();
+                (name.to_string(), e.value("t.r", name).unwrap().to_json())
+            }).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn no_op_panics_at_the_integer_limits() {
+    let safe = 9_007_199_254_740_991i64;
+    let wide = json!({"kind": "int", "min": i64::MIN, "max": i64::MAX, "unit": "count"});
+    let ms = json!({"kind": "duration", "min_ms": 0, "max_ms": i64::MAX});
+    let (stamp, day, clock, zone) = (json!({"kind": "timestamp"}), json!({"kind": "date"}), json!({"kind": "time_of_day"}), json!({"kind": "zone"}));
+    let percent = json!({"kind": "decimal", "unit": "percent"});
+    let ratio = json!({"kind": "decimal", "unit": "ratio"});
+    let ints: Vec<Value> = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX].map(|n| Value::Int { value: n, unit: Some("count".into()) }).to_vec();
+    let durations: Vec<Value> = [0, 1, i64::MAX].map(Value::Duration).to_vec();
+    let limits = ["-999999999999999999999999999.999999999", "-0.000000001", "0", "0.000000001", "999999999999999999999999999.999999999"];
+    let decimals = |unit: &str| limits.iter().map(|d| Value::Decimal { value: Decimal::parse(d).unwrap(), unit: unit.into() }).collect::<Vec<_>>();
+    let stamps: Vec<Value> = [0, safe].map(Value::Timestamp).to_vec();
+    let days: Vec<Value> = ["0000-01-01", "9999-12-31"].map(|d| Value::Date(capsule_runtime::Date::parse(d).unwrap())).to_vec();
+    let times: Vec<Value> = [0, 86_399_999].map(Value::TimeOfDay).to_vec();
+    let zones: Vec<Value> = ["Etc/GMT-14", "Etc/GMT+12", "UTC"].map(|z| Value::Zone(z.into())).to_vec();
+    let pairs = |names: [&'static str; 2], a: &[Value], b: &[Value]| a.iter().flat_map(|x| b.iter().map(move |y| vec![(names[0], x.clone()), (names[1], y.clone())])).collect::<Vec<_>>();
+    let triples = |names: [&'static str; 3], a: &[Value], b: &[Value], c: &[Value]| {
+        let mut sets = vec![];
+        for x in a {
+            for y in b {
+                for z in c {
+                    sets.push(vec![(names[0], x.clone()), (names[1], y.clone()), (names[2], z.clone())]);
+                }
+            }
+        }
+        sets
+    };
+    let mut runs = 0;
+    let mut check = |label: &str, outs: Vec<BTreeMap<String, Json>>| {
+        for out in outs {
+            for (port, r) in out {
+                runs += 1;
+                assert!(r["state"] == "known" || ["overflow", "div_by_zero", "refused"].contains(&r["code"].as_str().unwrap_or("")), "{label}.{port}: {r}");
+            }
+        }
+    };
+    for (vt, values) in [(wide.clone(), ints.clone()), (ms.clone(), durations.clone()), (percent.clone(), decimals("percent"))] {
+        for f in ["add", "sub", "mul", "div", "min", "max"] {
+            check(f, each_input(json!({"name": "math", "fn": f}), &[input("a", vt.clone()), input("b", vt.clone()), output("out", vt.clone())], &pairs(["a", "b"], &values, &values), None));
+        }
+        let three = [input("value", vt.clone()), input("lo", vt.clone()), input("hi", vt.clone())];
+        let sets = triples(["value", "lo", "hi"], &values, &values, &values);
+        check("clamp", each_input(json!({"name": "clamp"}), &[three[0].clone(), three[1].clone(), three[2].clone(), output("out", vt.clone())], &sets, None));
+        check("range", each_input(json!({"name": "range", "lo_inclusive": true, "hi_inclusive": false}), &[three[0].clone(), three[1].clone(), three[2].clone(), output("out", boolean())], &sets, None));
+        check("compare", each_input(json!({"name": "compare", "cmp": "lt"}), &[input("a", vt.clone()), input("b", vt.clone()), output("out", boolean())], &pairs(["a", "b"], &values, &values), None));
+    }
+    for quantum in ["0.000000001", "1", "999999999999999999999999999"] {
+        for mode in ["floor", "ceil", "toward_zero", "half_even"] {
+            let sets: Vec<_> = decimals("percent").into_iter().map(|v| vec![("value", v)]).collect();
+            check("round", each_input(json!({"name": "round", "quantum": quantum, "mode": mode}), &[input("value", percent.clone()), output("out", percent.clone())], &sets, None));
+        }
+    }
+    for (from, to, unit, values) in [(percent.clone(), ratio.clone(), "ratio", decimals("percent")), (ratio.clone(), percent.clone(), "percent", decimals("ratio")), (wide.clone(), wide.clone(), "count", ints.clone())] {
+        let sets: Vec<_> = values.into_iter().map(|v| vec![("value", v)]).collect();
+        check("convert", each_input(json!({"name": "convert", "unit": unit}), &[input("value", from), output("out", to)], &sets, None));
+    }
+    let span = json!({"kind": "interval", "of": wide, "with_best": true});
+    let bound = |lo: &Value, hi: &Value| Value::Interval(Box::new(capsule_runtime::Interval { lo: Some(lo.clone()), hi: Some(hi.clone()), lo_inclusive: true, hi_inclusive: true, best: Some(lo.clone()) }));
+    let spans: Vec<Value> = ints.iter().flat_map(|lo| ints.iter().map(move |hi| (lo, hi))).filter(|(lo, hi)| lo.order(hi).unwrap().is_le()).map(|(lo, hi)| bound(lo, hi)).collect();
+    for f in ["add", "sub", "min", "max"] {
+        check("interval_math", each_input(json!({"name": "interval_math", "value_type": span, "fn": f}), &[input("a", span.clone()), input("b", span.clone()), output("out", span.clone())], &pairs(["a", "b"], &spans, &spans), None));
+    }
+    check("interval_contains", each_input(json!({"name": "interval_contains", "value_type": span}), &[input("interval", span.clone()), input("value", wide.clone()), output("out", boolean())], &pairs(["interval", "value"], &spans, &ints), None));
+    check("date_add", each_input(json!({"name": "date_add"}), &[input("date", day.clone()), input("days", wide.clone()), input("zone", zone.clone()), output("out", day.clone())], &triples(["date", "days", "zone"], &days, &ints, &zones), None));
+    for f in ["add", "sub"] {
+        check("time_add", each_input(json!({"name": "time_add", "fn": f}), &[input("at", stamp.clone()), input("duration", ms.clone()), input("zone", zone.clone()), output("out", stamp.clone())], &triples(["at", "duration", "zone"], &stamps, &durations, &zones), None));
+    }
+    let at_sets: Vec<_> = triples(["date", "time", "zone"], &days, &times, &zones);
+    check("time_at", each_input(json!({"name": "time_at"}), &[input("date", day.clone()), input("time", clock.clone()), input("zone", zone.clone()), output("out", stamp.clone())], &at_sets, None));
+    check("time_parts", each_input(json!({"name": "time_parts"}), &[input("at", stamp.clone()), input("zone", zone.clone()), output("date", day.clone()), output("time", clock.clone())], &pairs(["at", "zone"], &stamps, &zones), None));
+    // The time-keeping ops at the ends of the recorded clock, with the longest durations an image allows.
+    for at in [0, safe] {
+        let start = vec![vec![("start", Value::Signal)]];
+        check("timer", each_input(json!({"name": "timer", "duration_ms": i64::MAX, "repeat": true}), &[input("start", signal()), output("due", signal())], &start, Some(at)));
+        check("count_in_window", each_input(json!({"name": "count_in_window", "window_ms": i64::MAX}), &[input("in", signal()), output("out", json!({"kind": "decimal", "unit": "count"}))], &[vec![("in", Value::Signal)]], Some(at)));
+        for (kind, by) in [("add", limits[4]), ("mul", limits[4]), ("add", limits[3]), ("mul", "1.000000001")] {
+            let cycle = json!({"name": "cycle", "unit": "percent", "initial": limits[3], "step": {"kind": kind, "by": by}, "min": limits[0], "max": limits[4], "end": "bounce", "duration_ms": 1, "rounding": "half_even", "max_levels": 64});
+            check("cycle", each_input(cycle, &[output("out", percent.clone())], &[vec![]], Some(at)));
+        }
+    }
+    assert!(runs > 3000, "{runs} outputs checked");
+}

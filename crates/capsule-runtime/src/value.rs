@@ -33,16 +33,18 @@ impl Rounding {
             _ => return None,
         })
     }
-    /// The magnitude q + r/d rounded to a whole number; negative says the true value is below zero.
-    pub(crate) fn apply(self, q: u128, r: u128, d: u128, negative: bool) -> u128 {
+    /// The magnitude q + r/d (r below d) rounded to a whole number, None past u128; negative says the true value is
+    /// below zero.
+    pub(crate) fn apply(self, q: u128, r: u128, d: u128, negative: bool) -> Option<u128> {
         let up = r > 0
             && match self {
                 Self::TowardZero => false,
                 Self::Floor => negative,
                 Self::Ceil => !negative,
-                Self::HalfEven => (2 * r).cmp(&d).then((q & 1 == 1).cmp(&false)) == Ordering::Greater,
+                // r against d - r is 2r against d without doubling r.
+                Self::HalfEven => r.cmp(&(d - r)).then((q & 1 == 1).cmp(&false)) == Ordering::Greater,
             };
-        q + up as u128
+        q.checked_add(up as u128)
     }
 }
 
@@ -53,11 +55,11 @@ fn mul_div(a: u128, b: u128, d: u128) -> Option<(u128, u128)> {
     let (p00, p01, p10, p11) = (a0 * b0, a0 * b1, a1 * b0, a1 * b1);
     let mid = (p00 >> 64) + (p01 & LOW) + (p10 & LOW);
     let lo = (p00 & LOW) | (mid << 64);
-    let hi = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
+    let hi = p11.checked_add(p01 >> 64)?.checked_add(p10 >> 64)?.checked_add(mid >> 64)?;
     let (mut q, mut r) = (0u128, 0u128);
     for i in (0..256).rev() {
         let bit = if i >= 128 { (hi >> (i - 128)) & 1 } else { (lo >> i) & 1 };
-        r = (r << 1) | bit;
+        r = r.checked_mul(2)? | bit;
         let take = r >= d;
         if take {
             r -= d;
@@ -90,11 +92,12 @@ impl Decimal {
         {
             return None;
         }
-        let raw = whole.parse::<i128>().ok()? * SCALE as i128 + format!("{fraction:0<9}").parse::<i128>().ok()?;
+        let raw = whole.parse::<i128>().ok()?.checked_mul(SCALE as i128)?.checked_add(format!("{fraction:0<9}").parse::<i128>().ok()?)?;
         Some(Self(if negative { -raw } else { raw }))
     }
     pub fn from_int(n: i64) -> Self {
-        Self(n as i128 * SCALE as i128)
+        // |i64| * 10^9 is below 10^28, far inside i128.
+        Self(i128::from(n) * SCALE as i128)
     }
     fn checked(raw: i128) -> Option<Self> {
         (raw.unsigned_abs() < LIMIT).then_some(Self(raw))
@@ -112,27 +115,27 @@ impl Decimal {
     pub fn mul(self, other: Self, mode: Rounding) -> Option<Self> {
         let negative = (self.0 < 0) != (other.0 < 0);
         let (q, r) = mul_div(self.0.unsigned_abs(), other.0.unsigned_abs(), SCALE)?;
-        Self::signed(mode.apply(q, r, SCALE, negative), negative)
+        Self::signed(mode.apply(q, r, SCALE, negative)?, negative)
     }
     /// The caller refuses a zero divisor; None here is overflow.
     pub fn div(self, other: Self, mode: Rounding) -> Option<Self> {
         let negative = (self.0 < 0) != (other.0 < 0);
         let d = other.0.unsigned_abs();
         let (q, r) = mul_div(self.0.unsigned_abs(), SCALE, d)?;
-        Self::signed(mode.apply(q, r, d, negative), negative)
+        Self::signed(mode.apply(q, r, d, negative)?, negative)
     }
     /// self * num / den in one exact step, rounded once.
     pub fn scale(self, num: Self, den: Self, mode: Rounding) -> Option<Self> {
         let negative = (self.0 < 0) ^ (num.0 < 0) ^ (den.0 < 0);
         let d = den.0.unsigned_abs();
         let (q, r) = mul_div(self.0.unsigned_abs(), num.0.unsigned_abs(), d)?;
-        Self::signed(mode.apply(q, r, d, negative), negative)
+        Self::signed(mode.apply(q, r, d, negative)?, negative)
     }
     /// The nearest multiple of quantum (above zero) by mode.
     pub fn round_to(self, quantum: Self, mode: Rounding) -> Option<Self> {
         let q = quantum.0.unsigned_abs();
         let m = self.0.unsigned_abs();
-        let n = mode.apply(m / q, m % q, q, self.0 < 0);
+        let n = mode.apply(m.checked_div(q)?, m.checked_rem(q)?, q, self.0 < 0)?;
         Self::signed(n.checked_mul(q)?, self.0 < 0)
     }
     pub fn is_zero(self) -> bool {
@@ -170,10 +173,11 @@ impl Date {
         let (y, m, d) = (number(&text[..4])?, number(&text[5..7])?, number(&text[8..])?);
         ((1..=12).contains(&m) && d >= 1 && d <= crate::time::month_days(y, m)).then(|| Self(crate::time::days_from_civil(y, m, d)))
     }
-    /// The date, if its year has four digits.
+    /// The date, if its year has four digits: 0000-01-01 to 9999-12-31, checked as a day count so no calendar sum
+    /// runs on a day count past them.
     pub fn checked(days: i64) -> Option<Self> {
-        let (y, _, _) = crate::time::civil_from_days(days);
-        (0..=9999).contains(&y).then_some(Self(days))
+        let (first, last) = (crate::time::days_from_civil(0, 1, 1), crate::time::days_from_civil(9999, 12, 31));
+        (first..=last).contains(&days).then_some(Self(days))
     }
 }
 impl std::fmt::Display for Date {
@@ -257,6 +261,42 @@ impl Runtime {
     }
 }
 /// Reasons are at most 200 characters, as the Runtime value type allows.
+/// Why a value doesn't conform to its descriptor, with the catalogued code a run gives it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fault {
+    pub code: &'static str,
+    pub reason: String,
+}
+impl Fault {
+    /// A structured value whose shape doesn't hold together: parse_failed.
+    fn malformed(reason: impl Into<String>) -> Self {
+        Self { code: PARSE_FAILED, reason: reason.into() }
+    }
+}
+/// Any other fault is a mismatch with the declared type: refused.
+impl From<String> for Fault {
+    fn from(reason: String) -> Self {
+        Self { code: REFUSED, reason }
+    }
+}
+impl From<&str> for Fault {
+    fn from(reason: &str) -> Self {
+        reason.to_string().into()
+    }
+}
+
+/// A menu, keymap or style value, read by the generated type of the schema its kind names (menu.schema.json's Menu,
+/// keymap.schema.json's Keymap, design.schema.json's PartStyle). That checks its structure - fields, kinds and
+/// variants - as capsule-types reads it; patterns and lengths stay with the validator.
+fn structured(kind: &str, v: &Json) -> Result<(), String> {
+    use capsule_types::{design::PartStyle, keymap::Keymap, menu::Menu};
+    let read = match kind {
+        "menu" => serde_json::from_value::<Menu>(v.clone()).map(drop),
+        "keymap" => serde_json::from_value::<Keymap>(v.clone()).map(drop),
+        _ => serde_json::from_value::<PartStyle>(v.clone()).map(drop),
+    };
+    read.map_err(|e| format!("not a {kind}: {e}"))
+}
 fn clip(mut text: String) -> String {
     if let Some((at, _)) = text.char_indices().nth(200) {
         text.truncate(at);
@@ -355,6 +395,11 @@ impl Value {
 
     /// Checks a value against a descriptor: kind, unit, bounds, formats and every nested value.
     pub fn conforms(&self, vt: &Json) -> Result<(), String> {
+        self.check(vt).map_err(|f| f.reason)
+    }
+    /// As conforms, with the fault's code: parse_failed when a structured value's shape doesn't hold together, refused
+    /// when a value doesn't match its declared kind, unit or bounds.
+    pub fn check(&self, vt: &Json) -> Result<(), Fault> {
         let k = kind(vt);
         let int_bound = |key: &str| integer(&vt[key]);
         let dec_bound = |key: &str| vt[key].as_str().and_then(Decimal::parse);
@@ -362,26 +407,26 @@ impl Value {
             ("bool", Self::Bool(_)) | ("signal", Self::Signal) => Ok(()),
             ("int", Self::Int { value, unit }) => {
                 if unit.as_deref() != vt["unit"].as_str() {
-                    return Err(format!("unit {} where {} is declared", unit.as_deref().unwrap_or("none"), vt["unit"].as_str().unwrap_or("none")));
+                    return Err(format!("unit {} where {} is declared", unit.as_deref().unwrap_or("none"), vt["unit"].as_str().unwrap_or("none")).into());
                 }
                 let special = vt["special"].as_array().is_some_and(|s| s.iter().any(|x| integer(&x["value"]) == Some(*value)));
                 if !special && (int_bound("min").is_some_and(|m| *value < m) || int_bound("max").is_some_and(|m| *value > m)) {
-                    return Err(format!("{value} is outside the declared bounds"));
+                    return Err(format!("{value} is outside the declared bounds").into());
                 }
                 Ok(())
             }
             ("decimal", Self::Decimal { value, unit }) => {
                 if Some(unit.as_str()) != vt["unit"].as_str() {
-                    return Err(format!("unit {unit} where {} is declared", vt["unit"].as_str().unwrap_or("none")));
+                    return Err(format!("unit {unit} where {} is declared", vt["unit"].as_str().unwrap_or("none")).into());
                 }
                 if dec_bound("min").is_some_and(|m| *value < m) || dec_bound("max").is_some_and(|m| *value > m) {
-                    return Err(format!("{value} is outside the declared bounds"));
+                    return Err(format!("{value} is outside the declared bounds").into());
                 }
                 Ok(())
             }
             ("duration", Self::Duration(ms)) => {
                 if *ms < int_bound("min_ms").unwrap_or(i64::MIN) || *ms > int_bound("max_ms").unwrap_or(i64::MAX) {
-                    return Err(format!("{ms} ms is outside the declared bounds"));
+                    return Err(format!("{ms} ms is outside the declared bounds").into());
                 }
                 Ok(())
             }
@@ -404,7 +449,7 @@ impl Value {
                 if zone_shape(z) {
                     Ok(())
                 } else {
-                    Err(format!("{z} is not an IANA-shaped zone name"))
+                    Err(format!("{z} is not an IANA-shaped zone name").into())
                 }
             }
             ("text", Self::Text(t)) => {
@@ -427,7 +472,7 @@ impl Value {
                 if vt["values"].as_array().is_some_and(|v| v.iter().any(|x| x == c.as_str())) {
                     Ok(())
                 } else {
-                    Err(format!("{c} is not a declared choice"))
+                    Err(format!("{c} is not a declared choice").into())
                 }
             }
             ("colour", Self::Colour(c)) => {
@@ -438,7 +483,7 @@ impl Value {
                 if hex || token_ref {
                     Ok(())
                 } else {
-                    Err("expected #rrggbb, #rrggbbaa or a theme token reference".into())
+                    Err(Fault::malformed("expected #rrggbb, #rrggbbaa or a theme token reference"))
                 }
             }
             ("length", Self::Length(l)) => {
@@ -452,11 +497,11 @@ impl Value {
                     ("", "")
                 };
                 if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !vt["units"].as_array().is_some_and(|u| u.iter().any(|x| x == unit)) {
-                    return Err(format!("{l} is not an allowed length"));
+                    return Err(format!("{l} is not an allowed length").into());
                 }
                 let px = digits.parse::<i64>().unwrap_or(i64::MAX);
                 if unit == "px" && (int_bound("min_px").is_some_and(|m| px < m) || int_bound("max_px").is_some_and(|m| px > m)) {
-                    return Err(format!("{l} is outside the declared bounds"));
+                    return Err(format!("{l} is outside the declared bounds").into());
                 }
                 Ok(())
             }
@@ -465,38 +510,38 @@ impl Value {
                 if ok {
                     Ok(())
                 } else {
-                    Err(format!("{r} is not a valid reference id"))
+                    Err(format!("{r} is not a valid reference id").into())
                 }
             }
             ("list", Self::List(items)) => {
                 if int_bound("max_items").is_some_and(|m| items.len() as i64 > m) || (items.len() as i64) < int_bound("min_items").unwrap_or(0) {
-                    return Err(format!("{} items is outside the list's bounds", items.len()));
+                    return Err(format!("{} items is outside the list's bounds", items.len()).into());
                 }
                 if vt["unique"] == true && items.iter().enumerate().any(|(i, x)| items[..i].contains(x)) {
                     return Err("the list's items repeat".into());
                 }
-                items.iter().try_for_each(|x| x.conforms(&vt["item"]))
+                items.iter().try_for_each(|x| x.check(&vt["item"]))
             }
             ("map", Self::Map(entries)) => {
                 if int_bound("max_entries").is_some_and(|m| entries.len() as i64 > m) {
-                    return Err("too many map entries".into());
+                    return Err("too many map entries".to_string().into());
                 }
-                entries.iter().try_for_each(|(key, x)| if token(key) { x.conforms(&vt["value"]) } else { Err(format!("invalid map key {key}")) })
+                entries.iter().try_for_each(|(key, x)| if token(key) { x.check(&vt["value"]) } else { Err(Fault::malformed(format!("invalid map key {key}"))) })
             }
             ("object", Self::Record(fields)) => {
                 if let Some(r) = vt["required"].as_array().and_then(|r| r.iter().filter_map(Json::as_str).find(|r| !fields.contains_key(*r))) {
-                    return Err(format!("missing {r}"));
+                    return Err(Fault::malformed(format!("missing {r}")));
                 }
-                fields.iter().try_for_each(|(key, x)| x.conforms(vt["fields"].get(key).ok_or_else(|| format!("unknown field {key}"))?))
+                fields.iter().try_for_each(|(key, x)| x.check(vt["fields"].get(key).ok_or_else(|| Fault::malformed(format!("unknown field {key}")))?))
             }
-            ("optional", Self::Optional(inner)) => inner.as_ref().map_or(Ok(()), |x| x.conforms(&vt["of"])),
-            ("union", Self::Union { case, value }) => value.conforms(vt["cases"].get(case).ok_or_else(|| format!("unknown union case {case}"))?),
+            ("optional", Self::Optional(inner)) => inner.as_ref().map_or(Ok(()), |x| x.check(&vt["of"])),
+            ("union", Self::Union { case, value }) => value.check(vt["cases"].get(case).ok_or_else(|| Fault::malformed(format!("unknown union case {case}")))?),
             ("interval", Self::Interval(i)) => {
                 for x in [&i.lo, &i.hi, &i.best].into_iter().flatten() {
-                    x.conforms(&vt["of"])?;
+                    x.check(&vt["of"])?;
                 }
                 if i.best.is_some() && vt["with_best"] != true {
-                    return Err("best needs with_best".into());
+                    return Err(Fault::malformed("best needs with_best"));
                 }
                 if let (Some(lo), Some(hi)) = (&i.lo, &i.hi) {
                     if lo.order(hi)? == Ordering::Greater {
@@ -512,9 +557,9 @@ impl Value {
                 }
                 Ok(())
             }
-            ("style" | "menu" | "keymap", Self::Data { kind: d, .. }) if d == k => Ok(()),
+            ("style" | "menu" | "keymap", Self::Data { kind: d, value }) if d == k => structured(k, value).map_err(Fault::malformed),
             ("secret", Self::Secret { .. }) => Ok(()),
-            _ => Err(format!("a {} value where {k} is declared", self.kind())),
+            _ => Err(format!("a {} value where {k} is declared", self.kind()).into()),
         }
     }
 

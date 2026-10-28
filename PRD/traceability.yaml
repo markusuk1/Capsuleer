@@ -62207,7 +62207,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - image load and refusals, setting layers, host inputs and program evaluation.
-  reviewed_sha256: 7ebb3715cec951eb15cb19629cd5daeb6d2ebb8e20cc0c956ba239438741879d
+  reviewed_sha256: 8b4dc3e6ded11f9215d60395e2f8312fbdbe5c2c2a6bbecf6be327784923a7dd
 - path: crates/capsule-runtime/src/ops.rs
   role: implementation
   mode: inline
@@ -62312,7 +62312,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - each program op's results, with unknown and error carried through.
-  reviewed_sha256: 772810a390c0e77582a458024bf2472a5df308987588bc87891ee44bc06b4709
+  reviewed_sha256: 8ca8de18ead003b8e8b30c79da5bf083924876bc0de8817d76f3d58864f30922
 - path: crates/capsule-runtime/src/time.rs
   role: implementation
   mode: inline
@@ -62522,7 +62522,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - run-time values of every REQ-0039 type, exact decimals, unknown and error.
-  reviewed_sha256: 9dc55cec8ab1833d2f2eb42fe4403ceb9dd54a6efc5a153bad715bd35cd3f14c
+  reviewed_sha256: 8d03bd99f99ed023f3ae66bbfcb0c887f1cbe9e2a28be2fa9f0c3702186619f3
 - path: crates/capsule-runtime/tests/corpus.rs
   role: test
   mode: inline
@@ -62806,7 +62806,7 @@ files:
     reviewed_revision: 4
     review_note: Ticket 379 - TST-0024's run-time part, each op's results on fixed inputs and refused
       mismatches.
-  reviewed_sha256: 1f0b88a4a9e1089f39de88740b8b182b8669933c34dff6eb0422ea6f9496bd0d
+  reviewed_sha256: 1f837abc8f4f6d897bc22a5fc6b5ec82a38c42093de4d623ea7df88eb6ed4399
 - path: crates/capsule-types/Cargo.toml
   role: implementation
   mode: inline

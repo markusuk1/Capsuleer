@@ -298,14 +298,15 @@ impl Stores for Inputs {
     }
 }
 
-/// Reads a host value by a port's declared type: JSON that doesn't parse is parse_failed, and a run-time value of
-/// another kind, unit or range is refused - the mismatches the compiler can't rule out.
+/// Reads a host value by a port's declared type: JSON that doesn't parse is parse_failed. A run-time value whose
+/// structured shape doesn't hold together (a record's fields, a union's case, a menu, keymap or style) is parse_failed
+/// too, and one of another kind, unit or range is refused - the mismatches the compiler can't rule out.
 fn typed(vt: &Json, input: &Input) -> Runtime {
     match input {
         Input::Json(j) => Value::parse(vt, j).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known),
-        Input::Value(Runtime::Known(v)) => match v.conforms(vt) {
+        Input::Value(Runtime::Known(v)) => match v.check(vt) {
             Ok(()) => Runtime::Known(v.clone()),
-            Err(e) => Runtime::error(value::REFUSED, format!("doesn't match the declared type: {e}")),
+            Err(f) => Runtime::error(f.code, format!("doesn't match the declared type: {}", f.reason)),
         },
         Input::Value(other) => other.clone(),
     }
@@ -382,6 +383,10 @@ impl<'a> Session<'a> {
     pub fn evaluate(&mut self, program: &str, inputs: &Inputs) -> Result<Evaluation, Refusal> {
         let image = self.image;
         let p = image.programs.get(program).ok_or_else(|| Refusal::new("R_PROGRAM", format!("no program {program} in the image")))?;
+        // The recorded time is a timestamp, so the time-keeping ops' differences between recorded times can't overflow.
+        if let Some(at) = inputs.at.filter(|at| !(0..=value::MAX_SAFE).contains(at)) {
+            return Err(Refusal::new("R_TIME", format!("recorded time {at} is outside 0..{} ms since 1970", value::MAX_SAFE)));
+        }
         let interface: BTreeMap<String, Runtime> = image.capsules[program]
             .ports
             .iter()

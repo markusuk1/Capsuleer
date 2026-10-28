@@ -157,7 +157,7 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
                 return out("out", v);
             }
             return out("out", match state {
-                Some(State::Cache(x, Some(t))) if cx.at.is_some_and(|now| now - *t <= node.op["max_age_ms"].as_i64().unwrap_or(0)) => Runtime::Known(x.clone()),
+                Some(State::Cache(x, Some(t))) if cx.at.and_then(|now| now.checked_sub(*t)).is_some_and(|age| age <= node.op["max_age_ms"].as_i64().unwrap_or(0)) => Runtime::Known(x.clone()),
                 Some(State::Cache(..)) => Runtime::unknown("the cached value is older than max_age_ms"),
                 _ => v,
             });
@@ -174,8 +174,9 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
             if fired(ins, "in") {
                 times.push(now);
             }
-            let window = node.op["window_ms"].as_i64().unwrap_or(0);
-            times.retain(|t| now - t < window);
+            // A window past i64 holds every signal.
+            let window = node.op["window_ms"].as_u64().map_or(0, |w| i64::try_from(w).unwrap_or(i64::MAX));
+            times.retain(|t| now.checked_sub(*t).is_some_and(|age| age < window));
             let count = Value::Decimal { value: Decimal::from_int(times.len() as i64), unit: "count".into() };
             *state = Some(State::Window(times));
             return out("out", Runtime::Known(count));
@@ -185,29 +186,44 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
                 return out("due", e.clone());
             }
             let Some(now) = cx.at else { return out("due", Runtime::unknown("the run has no recorded clock time")) };
-            let every_ms = node.op["duration_ms"].as_i64().unwrap_or(0).max(1);
+            let Some(every) = node.op["duration_ms"].as_u64().filter(|d| *d >= 1) else {
+                return out("due", refused("the timer's duration_ms is not a whole number of ms above zero"));
+            };
+            // A due time `periods` durations after `base`, or None past the timestamp range (an overflow).
+            let due_at = |base: i64, periods: u64| {
+                every.checked_mul(periods).and_then(|ms| i64::try_from(ms).ok()).and_then(|ms| base.checked_add(ms)).filter(|t| *t <= MAX_SAFE)
+            };
             let mut next = match state.take() {
                 Some(State::Timer(next)) => next,
                 _ => None,
             };
+            let mut overflowed = false;
             // Due when the recorded time reaches the due time; a repeating timer is next due one period after the last
             // due time it passed, so a late evaluation fires once rather than once per missed period.
             let due = match next {
                 Some(t) if now >= t => {
-                    next = (node.op["repeat"] == true).then(|| t + every_ms * ((now - t) / every_ms + 1));
+                    next = None;
+                    if node.op["repeat"] == true {
+                        // now is at or after t, so the difference is a whole number of ms from 0 up.
+                        let late = now.checked_sub(t).and_then(|ms| u64::try_from(ms).ok());
+                        next = late.and_then(|ms| (ms / every).checked_add(1)).and_then(|periods| due_at(t, periods));
+                        overflowed |= next.is_none();
+                    }
                     Runtime::Known(Value::Signal)
                 }
                 _ => Runtime::unknown("the timer isn't due"),
             };
             // start runs a stopped timer, reset starts a running one's count again, and stop ends it (stop wins).
             if fired(ins, "start") && next.is_none() || fired(ins, "reset") && next.is_some() {
-                next = Some(now + every_ms);
+                next = due_at(now, 1);
+                overflowed |= next.is_none();
             }
             if fired(ins, "stop") {
                 next = None;
             }
             *state = Some(State::Timer(next));
-            return out("due", due);
+            // A due time past the timestamp range stops the timer with a coded overflow.
+            return out("due", if overflowed { overflow() } else { due });
         }
         "cycle" => {
             let Some(now) = cx.at else { return out("out", Runtime::unknown("the run has no recorded clock time")) };
@@ -215,7 +231,7 @@ pub(crate) fn apply(node: &Node, ins: &Ins, state: &mut Option<State>, cx: &Ctx,
                 Some(State::Cycle { start, levels }) => (start, levels),
                 _ => (now, None),
             };
-            let r = cycle(node, (now - start).max(0), levels);
+            let r = cycle(node, now.checked_sub(start).map_or(0, |ms| ms.max(0)), levels);
             let levels = r.as_ref().map_or(levels, |(_, n)| *n);
             *state = Some(State::Cycle { start, levels });
             return out("out", r.map_or_else(|e| e, |(v, _)| Runtime::Known(v)));
@@ -385,13 +401,13 @@ fn pure(name: &str, node: &Node, ins: &Ins, cx: &Ctx, fx: &mut Effects) -> Resul
         "time_at" => match (get(ins, "date")?, get(ins, "time")?, get(ins, "zone")?) {
             (Value::Date(d), Value::TimeOfDay(ms), Value::Zone(z)) => {
                 let offset = zone_offset(z)?;
-                known("out", Value::Timestamp(d.0.checked_mul(DAY_MS).and_then(|x| x.checked_add(ms - offset)).ok_or_else(overflow)?))
+                known("out", Value::Timestamp(d.0.checked_mul(DAY_MS).and_then(|x| x.checked_add(*ms)).and_then(|x| x.checked_sub(offset)).ok_or_else(overflow)?))
             }
             _ => Err(refused("time_at needs a date, a time of day and a zone")),
         },
         "time_parts" => match (get(ins, "at")?, get(ins, "zone")?) {
             (Value::Timestamp(t), Value::Zone(z)) => {
-                let local = t + zone_offset(z)?;
+                let local = t.checked_add(zone_offset(z)?).ok_or_else(overflow)?;
                 let date = Date::checked(local.div_euclid(DAY_MS)).ok_or_else(overflow)?;
                 Ok(BTreeMap::from([("date".into(), Runtime::Known(Value::Date(date))), ("time".into(), Runtime::Known(Value::TimeOfDay(local.rem_euclid(DAY_MS))))]))
             }
@@ -432,11 +448,13 @@ fn zone_offset(zone: &str) -> Result<i64, Runtime> {
     fixed_offset(zone).ok_or_else(|| refused(format!("the image pins no rules for zone {zone}; only UTC and fixed Etc/GMT offsets are known")))
 }
 
-fn int_div(x: i64, y: i64) -> i64 {
-    let (n, d) = ((x as i128).unsigned_abs(), (y as i128).unsigned_abs());
+/// x / y rounded half to even, None for a zero divisor or a quotient past i64 (i64::MIN / -1).
+fn int_div(x: i64, y: i64) -> Option<i64> {
+    let (n, d) = (x.unsigned_abs(), y.unsigned_abs());
     let negative = (x < 0) != (y < 0);
-    let m = Rounding::HalfEven.apply(n / d, n % d, d, negative) as i128;
-    (if negative { -m } else { m }) as i64
+    let m = Rounding::HalfEven.apply(u128::from(n.checked_div(d)?), u128::from(n % d), u128::from(d), negative)?;
+    let m = i128::try_from(m).ok()?;
+    i64::try_from(if negative { -m } else { m }).ok()
 }
 
 /// add, sub, mul, div, min or max of two values of one numeric kind and unit. An inexact mul or div rounds half to
@@ -448,7 +466,7 @@ pub(crate) fn arith(f: &str, a: &Value, b: &Value) -> Result<Value, Runtime> {
             "sub" => x.checked_sub(y),
             "mul" => x.checked_mul(y),
             "div" if y == 0 => return Err(Runtime::error(DIV_BY_ZERO, "division by zero")),
-            "div" => Some(int_div(x, y)),
+            "div" => int_div(x, y),
             "min" => Some(x.min(y)),
             "max" => Some(x.max(y)),
             _ => return Err(refused(format!("unknown arithmetic {f}"))),
@@ -562,11 +580,14 @@ fn cycle(node: &Node, elapsed: i64, levels: Option<u64>) -> Result<(Value, Optio
         }
         Ok((level, None))
     };
-    let step = (elapsed / op["duration_ms"].as_i64().unwrap_or(0).max(1)) as u64;
+    let every = op["duration_ms"].as_u64().filter(|d| *d >= 1).ok_or_else(|| refused("cycle's duration_ms is not a whole number of ms above zero"))?;
+    let step = elapsed as u64 / every;
     let index = |n: u64| match (param(node, "end"), n) {
         ("bounce", 2..) => {
-            let i = step % (2 * n - 2);
-            if i < n { i } else { 2 * n - 2 - i }
+            // n counts walked levels, so 2n - 2 stays far inside u64; it is still checked.
+            let period = n.checked_mul(2).map_or(u64::MAX, |p| p - 2);
+            let i = step % period;
+            if i < n { i } else { period - i }
         }
         _ => step % n,
     };
