@@ -7511,6 +7511,8 @@ files:
   generated_from:
   - Cargo.toml
   - crates/capsule-compiler/Cargo.toml
+  - crates/capsule-compiler-wasm/Cargo.toml
+  - crates/capsule-runtime/Cargo.toml
   - crates/capsule-types/Cargo.toml
   references:
   - id: BRN-0007
@@ -7581,7 +7583,7 @@ files:
     reviewed_revision: 1
     review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
       reviewed against revision 1.
-  reviewed_sha256: cf52c5b4fb7a6f2905e894a3e08553248c75ae563494925a5d3928e994d1fd8d
+  reviewed_sha256: 61bab2221562c022ee21a1ef10ea85f77acd74c341a94202e626711b042240ca
 - path: Cargo.toml
   role: implementation
   mode: inline
@@ -59818,6 +59820,608 @@ files:
     reviewed_revision: 1
     review_note: Reviewed against the traceability infrastructure as adopted from App_Shell.
   reviewed_sha256: 041855512686d91fd0c5a09bdc5986868d501a487f0470b930edee003685082b
+- path: crates/capsule-compiler-wasm/Cargo.toml
+  role: implementation
+  mode: inline
+  reason: Ticket 426 - manifest of the compiler's WebAssembly build, a cdylib over capsule-compiler and
+    serde_json with no new crate.
+  references:
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0014
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: IMP-0010
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0023
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0039
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0025
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  reviewed_sha256: f721b38322d469a197ee9dd439c60a083bcc97b55e2cfd9992ea668f69f104a1
+- path: crates/capsule-compiler-wasm/README.md
+  role: support
+  mode: inline
+  reason: Ticket 426 - documents the wasm build, its C ABI, the one compiler change it needed and how
+    the harness measures it.
+  references:
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0014
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: IMP-0010
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0023
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0039
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0025
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  reviewed_sha256: a149054cb059455b4b7e17d454bf4cf0543d01512a4c673a6f8bdd57898201ee
+- path: crates/capsule-compiler-wasm/harness.mjs
+  role: test
+  mode: inline
+  reason: Ticket 426 - runs check and emit as wasm in Node and as native capc, requires identical verdicts
+    and images, and times both.
+  references:
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0014
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: IMP-0010
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0023
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0039
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0025
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  reviewed_sha256: 36c0053636809a48d82f16f6a99fac42571ea89cfe4678a414c27ef45d1e4145
+- path: crates/capsule-compiler-wasm/results.md
+  role: support
+  mode: inline
+  reason: Ticket 426 - tracked timings from the harness, native and wasm check and emit by world size,
+    against the Fork's limits.
+  references:
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0014
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: IMP-0010
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0023
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0039
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0025
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  reviewed_sha256: 548f928a775f8c7f2fd98f803df23d3b1c9019780df1495b1acfd74e46c47aca
+- path: crates/capsule-compiler-wasm/src/lib.rs
+  role: implementation
+  mode: inline
+  reason: Ticket 426 - exposes capc's check and emit through a byte-in, bytes-out C ABI with an alloc/free
+    pair, for wasm hosts.
+  references:
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0014
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: IMP-0010
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0023
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0039
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0025
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  reviewed_sha256: 15fcff396020f40842e2ea170d992fdf88eda9cef19c324ba40b30614c890e19
+- path: crates/capsule-compiler-wasm/tests/abi.rs
+  role: test
+  mode: inline
+  reason: Ticket 426 - checks natively that the entry points give capc's reports and image bytes and refuse
+    malformed requests.
+  references:
+  - id: BRN-0007
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0024
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0009
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: ARC-0014
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: IMP-0010
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: TST-0007
+    reviewed_revision: 4
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0025
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0010
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0013
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0015
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0016
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0019
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0021
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0027
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0030
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0023
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0024
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0039
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0038
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0025
+    reviewed_revision: 3
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0022
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: BRN-0028
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0007
+    reviewed_revision: 2
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0011
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0012
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  - id: REQ-0014
+    reviewed_revision: 1
+    review_note: Ticket 426 - reviewed the compiler's check and emit built for wasm32-unknown-unknown
+      behind a C ABI, with native parity tests and the Node harness timing it against native capc.
+  reviewed_sha256: d6652890a62efcc168b650354937fc49acbf8cf1dbcf7f89f960b908203c470e
 - path: crates/capsule-compiler/Cargo.toml
   role: implementation
   mode: inline
@@ -60780,7 +61384,7 @@ files:
     reviewed_revision: 2
     review_note: Ticket 373 - change sets checked as one unit (sound puts beside a shape-failing put)
       and catalogue name suggestions.
-  reviewed_sha256: fc076491cb291895c9d1ff5c75af6deb436c90d9f3156afd161d0645de9c2856
+  reviewed_sha256: 1bc7d7d73d6edf04e169c5e0157ac2896ef64aadc8ee5147017735d0b369b611
 - path: crates/capsule-compiler/src/logic.rs
   role: implementation
   mode: inline
@@ -62324,7 +62928,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - image load and refusals, setting layers, host inputs and program evaluation.
-  reviewed_sha256: a45a10ea634fda3b49ff78f32463168b82c98ceb8cec560dd292c5583ff41cfb
+  reviewed_sha256: b30a4893b17c3d2babcacfc8f4f770ecd5b4f8c7dffea39ccd2ec28b59bb93a8
 - path: crates/capsule-runtime/src/ops.rs
   role: implementation
   mode: inline
@@ -62639,7 +63243,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - run-time values of every REQ-0039 type, exact decimals, unknown and error.
-  reviewed_sha256: b4959793ad277636add6bb20cbadafadd7066883b3c3329558804499eef418eb
+  reviewed_sha256: d15a7239d1ff2c37c54724a66205587cd1408878bea4429b465300e7380166bb
 - path: crates/capsule-runtime/tests/corpus.rs
   role: test
   mode: inline
@@ -62923,7 +63527,7 @@ files:
     reviewed_revision: 4
     review_note: Ticket 379 - TST-0024's run-time part, each op's results on fixed inputs and refused
       mismatches.
-  reviewed_sha256: 116c13edc4c6f6ae3d3ec80fe1b5d53058111750ab6a8afb64c00a0ea3628c3b
+  reviewed_sha256: 379795381614aecf74a30070ed2b3e1781a5d6911a16a347463d5f36d0061783
 - path: crates/capsule-types/Cargo.toml
   role: implementation
   mode: inline

@@ -535,7 +535,12 @@ impl<'a> Session<'a> {
                 Err(e) => Runtime::error(e.value_code.as_deref().unwrap_or(value::REFUSED), e.message),
             },
             "variable" => match self.variable(target, inputs) {
-                Runtime::Known(v) => admit(&port.value_type, &Input::Value(Runtime::Known(v))),
+                // The variable's value already crossed the boundary (its lists' repeats checked as written); here it is
+                // checked against this port's type.
+                Runtime::Known(v) => match v.held(&port.value_type) {
+                    Ok(()) => Runtime::Known(v),
+                    Err(f) => Runtime::error(f.code, format!("doesn't match the declared type: {}", f.reason)),
+                },
                 other => other,
             },
             _ => inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("{kind} {target} has no value")), |i| admit(&port.value_type, i)),

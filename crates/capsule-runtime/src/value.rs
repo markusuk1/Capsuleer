@@ -75,8 +75,8 @@ fn mul_div(a: u128, b: u128, d: u128) -> Option<(u128, u128)> {
 }
 
 /// An exact decimal: the value times 10^9, and how a parsed one was written (its decimal places and a minus on zero),
-/// so it writes back as it was read: lists compare items in that plain written form, as the compiler does, so
-/// ["1", "1.0"] is unique. Equality and order are by value; a computed decimal writes in its shortest form.
+/// so it writes back as it was read, and a built list of parsed decimals ["1", "1.0"] stays unique, as the written one
+/// is. Equality and order are by value; a computed decimal writes in its shortest form.
 #[derive(Clone, Copy, Debug)]
 pub struct Decimal(i128, Written);
 #[derive(Clone, Copy, Debug, Default)]
@@ -338,12 +338,30 @@ fn owned(schema: &str, def: &str, v: &Json) -> Result<(), String> {
         None => Ok(()),
     }
 }
-/// Whether a list's items are distinct in their plain written form, by the compiler's own uniqueItems check: the
-/// equality the compiler uses for a list's unique, so every field and each decimal's spelling counts.
-fn distinct(items: &[Value]) -> Result<bool, Fault> {
+/// Whether a list's items, as written, are distinct by the compiler's own uniqueItems check: its plain canonical
+/// same(), the comparison its types phase uses for a list's unique, so every written field and spelling counts.
+fn distinct(items: Vec<Json>) -> Result<bool, Fault> {
     let schemas = crate::digest::schemas().map_err(Fault::malformed)?;
     let schema = json!({"uniqueItems": true});
-    Ok(schemas.check(&schema, &Json::Array(items.iter().map(Value::to_json).collect()), "$", &schema, "").is_empty())
+    Ok(schemas.check(&schema, &Json::Array(items), "$", &schema, "").is_empty())
+}
+/// Every unique list in a value written as JSON, its items compared as written, before reading fills in defaults (an
+/// interval's omitted inclusive flags) that would make distinct items look alike; nested lists included.
+fn written_unique(vt: &Json, v: &Json) -> Result<(), Fault> {
+    match (kind(vt), v) {
+        ("list", Json::Array(items)) => {
+            if vt["unique"] == true && !distinct(items.clone())? {
+                return Err("the list's items repeat".into());
+            }
+            items.iter().try_for_each(|x| written_unique(&vt["item"], x))
+        }
+        ("map", Json::Object(o)) => o.values().try_for_each(|x| written_unique(&vt["value"], x)),
+        ("object", Json::Object(o)) => o.iter().try_for_each(|(key, x)| written_unique(&vt["fields"][key], x)),
+        ("optional", x) => written_unique(&vt["of"], x),
+        ("union", Json::Object(o)) => written_unique(&vt["cases"][o.get("case").and_then(Json::as_str).unwrap_or("")], &o["value"]),
+        ("interval", Json::Object(o)) => ["lo", "hi", "best"].into_iter().filter_map(|key| o.get(key)).try_for_each(|x| written_unique(&vt["of"], x)),
+        _ => Ok(()),
+    }
 }
 /// A run-time value checked against value-types' Runtime definition, through the shared checker.
 pub(crate) fn runtime_shape(r: &Runtime) -> Result<(), String> {
@@ -390,6 +408,7 @@ impl Value {
     /// Reads a value written as JSON by its descriptor, refusing anything that doesn't conform.
     pub fn parse(vt: &Json, v: &Json) -> Result<Self, String> {
         let value = Self::read(vt, v)?;
+        written_unique(vt, v).map_err(|f| f.reason)?;
         value.conforms(vt)?;
         Ok(value)
     }
@@ -456,13 +475,23 @@ impl Value {
         })
     }
 
-    /// Checks a value against a descriptor: kind, unit, bounds, formats and every nested value.
+    /// Checks a value the runtime holds against a descriptor: kind, unit, bounds, formats and every nested value. A
+    /// unique list's repeats aren't checked again: they were checked on the JSON as written when the list entered, and
+    /// no op makes a unique list of new items (sort and filter keep a checked list's items; map's list isn't unique).
     pub fn conforms(&self, vt: &Json) -> Result<(), String> {
-        self.check(vt).map_err(|f| f.reason)
+        self.held(vt).map_err(|f| f.reason)
     }
-    /// As conforms, with the fault's code: parse_failed when a structured value's shape doesn't hold together, refused
-    /// when a value doesn't match its declared kind, unit or bounds.
+    pub(crate) fn held(&self, vt: &Json) -> Result<(), Fault> {
+        self.checked(vt, false)
+    }
+    /// Checks a value a host built, with the fault's code: parse_failed when a structured value's shape doesn't hold
+    /// together, refused when a value doesn't match its declared kind, unit or bounds. A built value has no written
+    /// form, so a unique list compares its items in the form the value writes (to_json, where a decimal keeps the
+    /// spelling it was parsed from): two built values that are the same value repeat.
     pub fn check(&self, vt: &Json) -> Result<(), Fault> {
+        self.checked(vt, true)
+    }
+    fn checked(&self, vt: &Json, built: bool) -> Result<(), Fault> {
         let k = kind(vt);
         let int_bound = |key: &str| bound(vt, key);
         let dec_bound = |key: &str| vt[key].as_str().and_then(Decimal::parse);
@@ -566,29 +595,29 @@ impl Value {
                 if int_bound("max_items")?.is_some_and(|m| items.len() as i128 > m) || (items.len() as i128) < int_bound("min_items")?.unwrap_or(0) {
                     return Err(format!("{} items is outside the list's bounds", items.len()).into());
                 }
-                if vt["unique"] == true && !distinct(items)? {
+                if built && vt["unique"] == true && !distinct(items.iter().map(Self::to_json).collect())? {
                     return Err("the list's items repeat".into());
                 }
-                items.iter().try_for_each(|x| x.check(&vt["item"]))
+                items.iter().try_for_each(|x| x.checked(&vt["item"], built))
             }
             ("map", Self::Map(entries)) => {
                 if int_bound("max_entries")?.is_some_and(|m| entries.len() as i128 > m) {
                     return Err("too many map entries".to_string().into());
                 }
                 // MapType's keys are Tokens.
-                entries.iter().try_for_each(|(key, x)| owned_text("Token", "map key", key).and_then(|_| x.check(&vt["value"])))
+                entries.iter().try_for_each(|(key, x)| owned_text("Token", "map key", key).and_then(|_| x.checked(&vt["value"], built)))
             }
             ("object", Self::Record(fields)) => {
                 if let Some(r) = vt["required"].as_array().and_then(|r| r.iter().filter_map(Json::as_str).find(|r| !fields.contains_key(*r))) {
                     return Err(Fault::malformed(format!("missing {r}")));
                 }
-                fields.iter().try_for_each(|(key, x)| x.check(vt["fields"].get(key).ok_or_else(|| Fault::malformed(format!("unknown field {key}")))?))
+                fields.iter().try_for_each(|(key, x)| x.checked(vt["fields"].get(key).ok_or_else(|| Fault::malformed(format!("unknown field {key}")))?, built))
             }
-            ("optional", Self::Optional(inner)) => inner.as_ref().map_or(Ok(()), |x| x.check(&vt["of"])),
-            ("union", Self::Union { case, value }) => value.check(vt["cases"].get(case).ok_or_else(|| Fault::malformed(format!("unknown union case {case}")))?),
+            ("optional", Self::Optional(inner)) => inner.as_ref().map_or(Ok(()), |x| x.checked(&vt["of"], built)),
+            ("union", Self::Union { case, value }) => value.checked(vt["cases"].get(case).ok_or_else(|| Fault::malformed(format!("unknown union case {case}")))?, built),
             ("interval", Self::Interval(i)) => {
                 for x in [&i.lo, &i.hi, &i.best].into_iter().flatten() {
-                    x.check(&vt["of"])?;
+                    x.checked(&vt["of"], built)?;
                 }
                 if i.best.is_some() && vt["with_best"] != true {
                     return Err(Fault::malformed("best needs with_best"));

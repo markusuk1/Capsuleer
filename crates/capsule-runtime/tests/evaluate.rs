@@ -433,6 +433,26 @@ fn unique_lists_compare_items_as_written() {
     // Equality and order stay by value.
     assert_eq!(Decimal::parse("1.0"), Decimal::parse("1"));
     assert_eq!(rule(json!({"name": "compare", "cmp": "eq"}), &[input("a", dec()), input("b", dec()), output("out", boolean())], &[("a", json!("1.0")), ("b", json!("1"))])["out"], known(json!(true)));
+
+    // Written JSON is compared before reading fills in defaults: an interval's omitted lo_inclusive is distinct from an
+    // explicit true, at the top level and nested in a record's unique list, and stays accepted through a port.
+    let span = json!({"kind": "interval", "of": int()});
+    let spans = json!({"kind": "list", "item": span, "max_items": 8, "unique": true});
+    let holder = json!({"kind": "object", "fields": {"spans": spans}, "required": ["spans"]});
+    let held = json!({"kind": "list", "item": holder, "max_items": 8, "unique": true});
+    let two = json!([{}, {"lo_inclusive": true}]);
+    for (vt, written) in [(spans.clone(), two.clone()), (holder.clone(), json!({"spans": two})), (held.clone(), json!([{"spans": [{}]}, {"spans": [{"lo_inclusive": true}]}]))] {
+        assert!(Value::parse(&vt, &written).is_ok(), "{written}");
+        let ports = [input("when", boolean()), input("then", vt.clone()), input("else", vt.clone()), output("out", vt.clone())];
+        let out = rule_with(json!({"name": "select"}), &ports, |i| i.json("t.r", "when", json!(true)).json("t.r", "then", written.clone()))["out"].clone();
+        assert_eq!(out["state"], "known", "{written}: {out}");
+    }
+    assert!(Value::parse(&spans, &json!([{"lo": 1}, {"lo": 1}])).is_err());
+    assert!(Value::parse(&holder, &json!({"spans": [{}, {}]})).is_err(), "a nested repeat is refused");
+    // A built value has no written form: its items compare as it writes them, so two built intervals that are the same
+    // value repeat.
+    let open = Value::Interval(Box::new(capsule_runtime::Interval { lo: None, hi: None, lo_inclusive: true, hi_inclusive: true, best: None }));
+    assert_eq!(Value::List(vec![open.clone(), open]).check(&spans).unwrap_err().code, "refused");
 }
 
 #[test]
