@@ -102,7 +102,13 @@ fn pin(v: &Json) -> PortKey {
 impl Image {
     pub fn load(bytes: &[u8]) -> Result<Self, Refusal> {
         let json: Json = serde_json::from_slice(bytes).map_err(|e| Refusal::new("R_JSON", e.to_string()))?;
-        serde_json::from_slice::<capsule_types::app_image::AppImage>(bytes).map_err(|e| Refusal::new("R_SHAPE", format!("not an app image: {e}")))?;
+        // The image is host data too: the whole of it is checked against the app-image schema by the shared checker,
+        // so every constraint that schema and those it references state applies before anything reads it.
+        let schemas = digest::schemas().map_err(|e| Refusal::new("R_SHAPE", e))?;
+        let schema = schemas.docs.get("urn:capsuleer:app-image:1").ok_or_else(|| Refusal::new("R_SHAPE", "this runtime ships no app-image schema"))?;
+        if let Some(e) = schemas.check(schema, &json, "$", schema, "").first() {
+            return Err(Refusal::new("R_SHAPE", format!("not an app image: {} {}", e.path, e.message)));
+        }
         let core: Json = serde_json::from_str(CORE).expect("the shipped core catalogue is JSON");
         let catalogue: Json = serde_json::from_str(SETTINGS).expect("the shipped setting catalogue is JSON");
         let built = &json["built_against"];
@@ -217,14 +223,24 @@ impl Image {
         };
         let mut resolved = None;
         for (layer, held) in layers {
-            let value = match (held.get("value"), held["store"].as_str()) {
-                (Some(v), _) => Some(v.clone()),
-                (None, Some(store)) => stores.value(store, capsule, id),
-                _ => None,
+            let (value, stored) = match (held.get("value"), held["store"].as_str()) {
+                (Some(v), _) => (Some(v.clone()), false),
+                (None, Some(store)) => (stores.value(store, capsule, id), true),
+                _ => (None, false),
             };
             if let Some(v) = value {
-                if let Some(d) = def {
-                    Value::parse(&d["value_type"], &v).map_err(|e| Refusal::new("R_SETTING", format!("{capsule} {id} {layer} value: {e}")))?;
+                let bad = |why: String| Refusal::new("R_SETTING", format!("{capsule} {id} {layer} value: {why}"));
+                match def {
+                    // Every layer's value crosses the boundary, a stored one from the host included.
+                    Some(d) => match admit(&d["value_type"], &Input::Json(v.clone())) {
+                        Runtime::Known(_) => {}
+                        Runtime::Error { code, reason } => return Err(bad(format!("{code}: {reason}"))),
+                        Runtime::Unknown(reason) => return Err(bad(reason)),
+                    },
+                    // A package's setting has no value type in the image or the shipped catalogue, so a stored value
+                    // for it can't be checked and isn't taken; the image's own layers were checked by the compiler.
+                    None if stored => return Err(bad("its value type isn't in the image, so a stored value can't be checked".into())),
+                    None => {}
                 }
                 resolved = Some(Resolved::Value { value: v, layer });
             }
@@ -298,17 +314,25 @@ impl Stores for Inputs {
     }
 }
 
-/// Reads a host value by a port's declared type: JSON that doesn't parse is parse_failed. A run-time value whose
-/// structured shape doesn't hold together (a record's fields, a union's case, a menu, keymap or style) is parse_failed
-/// too, and one of another kind, unit or range is refused - the mismatches the compiler can't rule out.
-fn typed(vt: &Json, input: &Input) -> Runtime {
+/// The boundary every value a host gives the runtime crosses: port values (interface inputs, input ops, bound ports,
+/// variables), state fields, stored setting layers and the recorded time, as written JSON or as a built run-time
+/// value. The whole value is checked against its declared type, with the compiler's schema checker for every shape a
+/// schema owns, and a host's unknown or error against value-types' Runtime. JSON that doesn't parse and a malformed
+/// value or wrapper are parse_failed; a known value of another kind, unit or range is refused - the mismatches the
+/// compiler can't rule out. (The image itself is checked against the app-image schema in Image::load.)
+fn admit(vt: &Json, input: &Input) -> Runtime {
     match input {
         Input::Json(j) => Value::parse(vt, j).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known),
         Input::Value(Runtime::Known(v)) => match v.check(vt) {
             Ok(()) => Runtime::Known(v.clone()),
             Err(f) => Runtime::error(f.code, format!("doesn't match the declared type: {}", f.reason)),
         },
-        Input::Value(other) => other.clone(),
+        // A host's unknown or error is value-types' Runtime: a reason of at most 200 characters, an error's code a
+        // Token and its reason not empty. One that isn't is malformed, not passed on.
+        Input::Value(other) => match value::runtime_shape(other) {
+            Ok(()) => other.clone(),
+            Err(e) => Runtime::error(value::PARSE_FAILED, format!("not a run-time value: {e}")),
+        },
     }
 }
 
@@ -383,15 +407,18 @@ impl<'a> Session<'a> {
     pub fn evaluate(&mut self, program: &str, inputs: &Inputs) -> Result<Evaluation, Refusal> {
         let image = self.image;
         let p = image.programs.get(program).ok_or_else(|| Refusal::new("R_PROGRAM", format!("no program {program} in the image")))?;
-        // The recorded time is a timestamp, so the time-keeping ops' differences between recorded times can't overflow.
-        if let Some(at) = inputs.at.filter(|at| !(0..=value::MAX_SAFE).contains(at)) {
-            return Err(Refusal::new("R_TIME", format!("recorded time {at} is outside 0..{} ms since 1970", value::MAX_SAFE)));
+        // The recorded time crosses the boundary as a timestamp (0 to 2^53 - 1 ms since 1970), so the time-keeping ops'
+        // differences between recorded times can't overflow; without a valid one nothing runs.
+        if let Some(at) = inputs.at {
+            if let Runtime::Error { reason, .. } | Runtime::Unknown(reason) = admit(&json!({"kind": "timestamp"}), &Input::Json(json!(at))) {
+                return Err(Refusal::new("R_TIME", format!("recorded time {at} is not a timestamp: {reason}")));
+            }
         }
         let interface: BTreeMap<String, Runtime> = image.capsules[program]
             .ports
             .iter()
             .filter(|port| port.input)
-            .map(|port| (port.name.clone(), inputs.port(program, &port.name).map_or_else(|| Runtime::unknown(format!("interface input {} not given", port.name)), |i| typed(&port.value_type, i))))
+            .map(|port| (port.name.clone(), inputs.port(program, &port.name).map_or_else(|| Runtime::unknown(format!("interface input {} not given", port.name)), |i| admit(&port.value_type, i))))
             .collect();
         let mut stats = Stats::default();
         let run = self.run(program, &format!("{program}/"), &interface, inputs, &mut vec![program.to_string()], &mut stats);
@@ -438,7 +465,7 @@ impl<'a> Session<'a> {
             let node = Node { id, revision: c.revision, op: &c.op, ports: &c.ports };
             let outs: Outs = match name {
                 "" => c.ports.iter().filter(|p| !p.input).map(|port| (port.name.clone(), self.bound(c, id, port, inputs).unwrap_or_else(|| Runtime::unknown(format!("{id}.{} has no bound value", port.name))))).collect(),
-                "input" => c.ports.iter().filter(|p| !p.input).map(|port| (port.name.clone(), inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("input {id} not given")), |i| typed(&port.value_type, i)))).collect(),
+                "input" => c.ports.iter().filter(|p| !p.input).map(|port| (port.name.clone(), inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("input {id} not given")), |i| admit(&port.value_type, i)))).collect(),
                 "variable" => Outs::from([("value".to_string(), self.variable(id, inputs))]),
                 "state_get" => Outs::from([("out".to_string(), self.state_field(s(&c.op["capsule"]), s(&c.op["field"]), inputs))]),
                 "use" => self.call(c, id, &ins, inputs, path, stack, stats, &mut run.emits),
@@ -489,19 +516,19 @@ impl<'a> Session<'a> {
     /// A port's value from its binding, or from the host when it has none.
     fn bound(&self, c: &Capsule, id: &str, port: &Port, inputs: &Inputs) -> Option<Runtime> {
         let Some((kind, target)) = c.bindings.get(&port.name) else {
-            return inputs.port(id, &port.name).map(|i| typed(&port.value_type, i));
+            return inputs.port(id, &port.name).map(|i| admit(&port.value_type, i));
         };
         Some(match kind.as_str() {
             "setting" => match self.image.setting(id, target, inputs) {
-                Ok(Resolved::Value { value, .. }) => typed(&port.value_type, &Input::Json(value)),
+                Ok(Resolved::Value { value, .. }) => admit(&port.value_type, &Input::Json(value)),
                 Ok(Resolved::Off) => Runtime::unknown(format!("setting {target} is off for {id}")),
                 Err(e) => Runtime::error(value::REFUSED, e.message),
             },
             "variable" => match self.variable(target, inputs) {
-                Runtime::Known(v) => typed(&port.value_type, &Input::Value(Runtime::Known(v))),
+                Runtime::Known(v) => admit(&port.value_type, &Input::Value(Runtime::Known(v))),
                 other => other,
             },
-            _ => inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("{kind} {target} has no value")), |i| typed(&port.value_type, i)),
+            _ => inputs.port(id, &port.name).map_or_else(|| Runtime::unknown(format!("{kind} {target} has no value")), |i| admit(&port.value_type, i)),
         })
     }
 
@@ -511,7 +538,7 @@ impl<'a> Session<'a> {
             return Runtime::error(value::REFUSED, format!("{id} is not a variable in the image"));
         };
         match inputs.port(id, "value") {
-            Some(i) => typed(&c.op["value_type"], i),
+            Some(i) => admit(&c.op["value_type"], i),
             None => Value::parse(&c.op["value_type"], &c.op["value"]).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known),
         }
     }
@@ -523,7 +550,7 @@ impl<'a> Session<'a> {
             return Runtime::error(value::REFUSED, format!("{capsule} declares no state field {field}"));
         }
         let v = inputs.state.get(&(capsule.to_string(), field.to_string())).unwrap_or(&f["default"]);
-        Value::parse(&f["value_type"], v).map_or_else(|e| Runtime::error(value::PARSE_FAILED, e), Runtime::Known)
+        admit(&f["value_type"], &Input::Json(v.clone()))
     }
 
     /// The component a use or list op runs, if it is a program that isn't already running.

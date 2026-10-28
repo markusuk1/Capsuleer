@@ -4,14 +4,29 @@
 //! damp-and-loop example image, so every one passes the same load checks a compiled image does.
 use capsule_runtime::{Decimal, Image, Inputs, Resolved, Runtime, Session, Value};
 use serde_json::{json, Value as Json};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Mutex, OnceLock},
+};
 
 fn fixture() -> Json {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../capsuleer-schemas/examples/app-image/valid/damp-and-loop.json");
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
-fn load(image: &Json) -> Result<Image, capsule_runtime::Refusal> {
-    Image::load(serde_json::to_string(image).unwrap().as_bytes())
+/// Loads an image once per distinct JSON: every load checks the whole image against the app-image schema, and the
+/// tests build many images again and again. A loaded image lives for the whole test run.
+fn load(image: &Json) -> Result<&'static Image, capsule_runtime::Refusal> {
+    type Loaded = Result<&'static Image, capsule_runtime::Refusal>;
+    static LOADED: OnceLock<Mutex<BTreeMap<String, Loaded>>> = OnceLock::new();
+    let cache = LOADED.get_or_init(Default::default);
+    let text = serde_json::to_string(image).unwrap();
+    if let Some(done) = cache.lock().unwrap().get(&text) {
+        return done.clone();
+    }
+    let done: Loaded = Image::load(text.as_bytes()).map(|image| &*Box::leak(Box::new(image)));
+    cache.lock().unwrap().insert(text, done.clone());
+    done
 }
 
 fn port(name: &str, direction: &str, vt: Json) -> Json {
@@ -93,7 +108,7 @@ impl Build {
         self.0["text"]["en-GB"][key] = json!({"text": text, "source": {"text": "en-GB", "path": format!("/entries/{key}")}});
         self
     }
-    fn image(&self) -> Image {
+    fn image(&self) -> &'static Image {
         load(&self.0).unwrap()
     }
 }
@@ -1003,4 +1018,56 @@ fn schema_owned_shapes_go_through_the_shared_checker() {
     }
     let ports = [input("a", dec()), input("b", dec()), output("out", dec())];
     assert_eq!(code(&rule(json!({"name": "math", "fn": "add"}), &ports, &[("a", json!("01.5")), ("b", json!("1"))])["out"]), "parse_failed");
+}
+
+#[test]
+fn every_host_value_crosses_one_boundary() {
+    // Unknown and error wrappers a host gives are value-types' Runtime: the reviewer's three malformed ones are
+    // parse_failed at the port, and well-formed ones still travel as REQ-0009 says.
+    let ports = [input("a", dec()), input("b", dec()), output("out", dec())];
+    let add = |r: Runtime| rule_with(json!({"name": "math", "fn": "add"}), &ports, |i| i.value("t.r", "a", r.clone()).json("t.r", "b", json!("1")))["out"].clone();
+    for bad in [
+        Runtime::Unknown("x".repeat(201)),
+        Runtime::Error { code: "Not a token".into(), reason: "slow".into() },
+        Runtime::Error { code: "timeout".into(), reason: String::new() },
+    ] {
+        let out = add(bad.clone());
+        assert_eq!(code(&out), "parse_failed", "{bad:?}");
+        assert!(out["reason"].as_str().unwrap().contains("not a run-time value"), "{out}");
+    }
+    assert_eq!(add(Runtime::Unknown("x".repeat(200))), json!({"state": "unknown", "reason": "x".repeat(200)}));
+    assert_eq!(add(Runtime::error("timeout", "slow")), json!({"state": "error", "code": "timeout", "reason": "slow"}));
+    let fallback = [input("value", dec()), input("otherwise", dec()), output("out", dec())];
+    let chosen = rule_with(json!({"name": "fallback"}), &fallback, |i| i.value("t.r", "value", Runtime::error("timeout", "slow")).json("t.r", "otherwise", json!("9")));
+    assert_eq!(chosen["out"], known(json!("9")), "a valid error still falls back");
+
+    // A state field the host gives crosses it too.
+    let mut build = Build::new()
+        .rule("t.read", json!({"name": "state_get", "capsule": "t.holder", "field": "level"}), &[output("out", dec())])
+        .rule("t.holder", json!({"name": "const", "value_type": dec(), "value": "0"}), &[output("out", dec())]);
+    build.0["capsules"]["t.holder"]["declaration"]["state_fields"] = json!({"level": {"value_type": dec(), "default": "1", "lifetime": "session", "audience": "local"}});
+    let image = build.program("t.p", &[], &["t.holder", "t.read"], &[], None).image();
+    let read = |v: Json| Session::new(image, "en-GB").evaluate("t.p", &Inputs::new().state("t.holder", "level", v)).unwrap().value("t.read", "out").unwrap().to_json();
+    assert_eq!(read(json!("2")), known(json!("2")));
+    assert_eq!(code(&read(json!("01.5"))), "parse_failed");
+
+    // A stored layer for a package's setting: the image carries no type for it, so a stored value isn't taken.
+    let mut packaged = fixture();
+    let at = |path: &str| json!({"package": "probe", "path": format!("/settings/content.probe.zoom/{path}")});
+    packaged["capsules"]["monitor.damp.gate"]["settings"]["content.probe.zoom"] = json!({
+        "policy": "on", "source": at("policy"),
+        "layers": {"catalogue_default": {"value": 1, "source": at("default")}, "type_default": {"empty": true}, "own": {"empty": true},
+            "shared": {"closed": "scope", "source": at("scopes")}, "personal": {"store": "personal", "source": at("scopes")},
+            "global_override": {"store": "override", "source": at("scopes")}},
+    });
+    let image = load(&packaged).unwrap();
+    assert_eq!(image.setting("monitor.damp.gate", "content.probe.zoom", &Inputs::new()).unwrap(), Resolved::Value { value: json!(1), layer: "catalogue_default" });
+    let stored = Inputs::new().stored("personal", "monitor.damp.gate", "content.probe.zoom", json!(2));
+    assert_eq!(image.setting("monitor.damp.gate", "content.probe.zoom", &stored).err().map(|r| r.code), Some("R_SETTING"));
+
+    // The image itself: a constraint its typed structure can't see (a source path that isn't a JSON Pointer) is
+    // caught by the app-image schema.
+    let mut pointer = fixture();
+    pointer["capsules"]["monitor.damp"]["source"]["path"] = json!("no-slash");
+    assert_eq!(load(&pointer).err().map(|r| r.code), Some("R_SHAPE"));
 }

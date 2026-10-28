@@ -6,8 +6,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-# The image is the runtime's only input; the compiler supplies its schema checker for structured host values (and
-# tests emit the valid corpus's image through it).
+# The image is the runtime's only input; the compiler supplies its schema checker for the image and every host value
+# (and tests emit the valid corpus's image through it).
 capsule-compiler = { path = "../capsule-compiler" }
-capsule-types = { path = "../capsule-types" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

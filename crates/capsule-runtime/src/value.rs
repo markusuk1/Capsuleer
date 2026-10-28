@@ -308,6 +308,10 @@ fn owned(schema: &str, def: &str, v: &Json) -> Result<(), String> {
         None => Ok(()),
     }
 }
+/// A run-time value checked against value-types' Runtime definition, through the shared checker.
+pub(crate) fn runtime_shape(r: &Runtime) -> Result<(), String> {
+    owned(VALUE_TYPES, "Runtime", &r.to_json())
+}
 /// A string checked against a value-types definition (Token, DottedId or Decimal), as a malformed-value fault.
 fn owned_text(def: &str, what: &str, text: &str) -> Result<(), Fault> {
     owned(VALUE_TYPES, def, &Json::String(text.into())).map_err(|e| Fault::malformed(format!("{what} {text:?} is not a {def}: {e}")))

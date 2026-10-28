@@ -7581,7 +7581,7 @@ files:
     reviewed_revision: 1
     review_note: Added (compiler workspace setup, 2026-10-27) as an origin or requirement of IMP-0007;
       reviewed against revision 1.
-  reviewed_sha256: 9f58393d92e5b045dc952c5a3a5bcac78e301777a1950904e733c60b9baf106b
+  reviewed_sha256: cf52c5b4fb7a6f2905e894a3e08553248c75ae563494925a5d3928e994d1fd8d
 - path: Cargo.toml
   role: implementation
   mode: inline
@@ -62105,7 +62105,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - manifest of the runtime crate; the compiler is only a test dependency.
-  reviewed_sha256: d83cfe0cea4727ed4f2d11aabfd8e0ae9eee2b3a7b43af9e52ce8ce368154efb
+  reviewed_sha256: a850cdf7609e1f1e6e14459c5959add8077a59c4ff8181043b31e42a0fb9b986
 - path: crates/capsule-runtime/src/digest.rs
   role: implementation
   mode: inline
@@ -62315,7 +62315,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - image load and refusals, setting layers, host inputs and program evaluation.
-  reviewed_sha256: 8b4dc3e6ded11f9215d60395e2f8312fbdbe5c2c2a6bbecf6be327784923a7dd
+  reviewed_sha256: 47ff592091417306274663c514efa733cf9a47809c5d566855c8f27209c4a67f
 - path: crates/capsule-runtime/src/ops.rs
   role: implementation
   mode: inline
@@ -62630,7 +62630,7 @@ files:
   - id: IMP-0011
     reviewed_revision: 4
     review_note: Ticket 379 - run-time values of every REQ-0039 type, exact decimals, unknown and error.
-  reviewed_sha256: c3f7ccb6e9ebea22125c4048c525a9bfc210f4e041073cc6667db88d17ca1468
+  reviewed_sha256: de5fb1a6cf1088390134552f69570dc9602d7a825298a731edcc726e2a808440
 - path: crates/capsule-runtime/tests/corpus.rs
   role: test
   mode: inline
@@ -62914,7 +62914,7 @@ files:
     reviewed_revision: 4
     review_note: Ticket 379 - TST-0024's run-time part, each op's results on fixed inputs and refused
       mismatches.
-  reviewed_sha256: bcae7f35887374b4a9bc84fcfcb9170353062af9745b0145e03f2dc2e7b7ac90
+  reviewed_sha256: 496a25f0701be6784d675fc25cde23854a5821f7c4899a2dcbbb97d8b1598016
 - path: crates/capsule-types/Cargo.toml
   role: implementation
   mode: inline

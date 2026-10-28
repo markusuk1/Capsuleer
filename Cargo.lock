@@ -14,7 +14,6 @@ name = "capsule-runtime"
 version = "0.1.0"
 dependencies = [
  "capsule-compiler",
- "capsule-types",
  "serde_json",
 ]
 
