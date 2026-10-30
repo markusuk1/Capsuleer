@@ -7458,7 +7458,7 @@ files:
   - id: TST-0010
     reviewed_revision: 5
     review_note: Ticket 986 makes a stale demo image fail the CI check.
-  reviewed_sha256: 8e28efd009fc42348361bcb445a032c454fc29f17b5d9a760d61adc54482190b
+  reviewed_sha256: 8e3ed8214a23929dab0988ba7332a9c06be77f84ec39317d19dc8b5e53d401e7
 - path: .gitignore
   role: support
   mode: inline
