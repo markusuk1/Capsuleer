@@ -1,13 +1,11 @@
 ---
 name: ops
-description: Use before stopping, restarting or killing any process, service or job; before starting a long job, a model server or GPU work; before changing system, app or device settings on the owner's machines; before downloading or installing something, using an outside model service or renting a machine; and before choosing where outputs, credentials or builds are saved. Says what the owner's running work, screens, settings, GPUs and paid machines need from you, with real incidents of each mistake. Server and VM commands are in fleet-server and fleet-vm; hidden process starts and which PC runs what are in owner-machine.
+description: Use before stopping, restarting or killing any process, service or job; before starting a long job, a model server or GPU work; before changing system, app or device settings on the owner's machines; before downloading or installing something, using an outside model service or renting a machine; and before choosing where outputs, credentials or builds are saved. Says what the owner's running work, screens, settings, GPUs and paid machines need from you, with operational examples. Server and VM commands are in fleet-server and fleet-vm; hidden process starts and which PC runs what are in owner-machine.
 ---
 
 # Ops on the owner's machines
 
-The owner's PCs run his live work: trading bots, overlays, model servers, benchmarks, games. Most of his
-corrections here came from an agent treating his machine as its own: stopping things, changing settings, picking
-the wrong card, leaving paid machines idle.
+Treat shared compute hosts as production resources. Avoid disrupting unrelated workloads, displays, settings or GPU allocations.
 
 ## Running work
 
@@ -70,51 +68,14 @@ the wrong card, leaving paid machines idle.
 
 ## Always-on rules
 
-Lessons with no moment a hook can tell apart: they hold all the time. Counts are incidents mined from agent session history; the ids name them in that record.
-
-**Ask before taking over a screen, focus or sound** (3 bad, 1 good)
-- Incorrect: opened VS Code on his screen (windows-20); left an app running that kept bringing itself to the front
-  (windows-321); voice tests through his headset at 4 AM (windows-38).
-- Correct: asked before putting a full-screen shell on the TV PC's only display (ubuntu-19).
-
-**GPU jobs on the agreed card, guarded, on an idle GPU; training only when told; graceful stops** (8 bad)
-- Incorrect: force-killed a GPU model server and the PC blue-screened (windows-141); ran embedding on one card instead
-  of both (windows-157); left a server on the wrong card (windows-238); used his CPU instead of the empty GPU
-  (windows-420); installed a broken model build for the wrong GPUs on a paid cluster (windows-269).
-- Correct: the agreed card, enough memory, both cards when the job splits, checked after start.
-
-**Prepare before rented time starts; keep paid machines busy or release them; size long jobs first** (3 bad)
-- Incorrect: a rented cloud GPU sat idle until the capacity was lost (windows-264); half a rented booking spent on a
-  stale address and a download (windows-455); a 40-hour re-embedding job started without saying how big it was
-  (windows-425).
-- Correct: everything checked before the clock starts; size stated, finished work skipped.
-
-**Machine-level tests in a VM, not handed to the owner** (1 bad)
-- Incorrect: asked the owner to do a test step it could run in a VM (t3gh-104).
-- Correct: fleet-vm.
-
-**His installs, local models and subscription before downloads or paid APIs** (3 bad)
-- Incorrect: looked for a Fish TTS download when it was on his other PC (ubuntu-1); used DeepInfra with local models
-  available (windows-414); experiment calls on an API key from `.env` instead of the subscription through T3's agents
-  (t3gh-106).
-- Correct: check his machines and installs first; model work through agents.
-
-**Check which machine a device is on before giving steps** (1 bad)
-- Incorrect: told him to restart Chrome on the wrong PC (ubuntu-59).
-- Correct: check where it runs first.
-
-**Outputs, builds and credentials in the agreed, durable, secure places** (3 bad)
-- Incorrect: an important analysis in a temp folder that gets cleaned (windows-139); production credentials in temp,
-  lost to cleanup (windows-406); builds left on C: after being told E: (windows-479).
-- Correct: the repo or a durable folder, the secret store, the drive he named.
-
-**Long jobs in the background through the launch skill** (2 bad)
-- Incorrect: long jobs started in the foreground despite the rule (windows-282) and the launch skill (windows-422).
-- Correct: a background task.
-
-**Run exactly what was asked** (1 bad)
-- Incorrect: started several GLM server copies nobody asked for (windows-270).
-- Correct: only the servers and runs he named.
+- Obtain approval before using an interactive display or interrupting another workload.
+- Verify GPU assignments, memory limits and graceful shutdown procedures.
+- Prepare rented compute before use and release idle capacity.
+- Use isolated VMs for machine-level testing.
+- Check existing resources before installing software or incurring costs.
+- Verify the target host before giving operational instructions.
+- Keep durable outputs and credentials in approved locations.
+- Use the designated launcher for long-running jobs and start only authorised workloads.
 
 ## Children
 
